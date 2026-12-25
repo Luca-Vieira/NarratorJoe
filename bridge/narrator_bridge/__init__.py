@@ -1,2 +1,3 @@
-"""AI Narrator Bridge package."""
-__version__ = "0.1.0"
+"""NarratorJoe v2 Python Bridge."""
+
+__version__ = "2.1.0"

@@ -1,13 +1,33 @@
-from typing import List, Dict
-from .base import LLMClient
-from ..config import LLMConfig
+from __future__ import annotations
 
-class MockProvider(LLMClient):
-    def __init__(self, config: LLMConfig):
-        self.config = config
+import asyncio
+from collections.abc import AsyncIterator
 
-    def complete(self, messages: List[Dict[str, str]]) -> str:
-        return "Sob o céu vasto deste mundo, o capivara segue firme em sua jornada, desbravando novos horizontes e construindo sua própria história passo a passo."
+from .base import LLMProvider
 
-    def name(self) -> str:
-        return "mock"
+
+class MockStreamingProvider(LLMProvider):
+    """Deterministic async streaming provider for unit tests and offline dry-runs."""
+
+    def __init__(self, chunks: list[str] | None = None, delay_per_chunk_s: float = 0.02):
+        self.chunks = chunks or [
+            "Nas profundezas da caverna, ",
+            "o aventureiro escuta passos suspeitos atrás de si. ",
+            "Melhor manter a espada em mãos!",
+        ]
+        self.delay_per_chunk_s = delay_per_chunk_s
+
+    async def stream_tokens(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        cancel_event: asyncio.Event,
+    ) -> AsyncIterator[str]:
+        for chunk in self.chunks:
+            if cancel_event.is_set():
+                return
+            if self.delay_per_chunk_s > 0:
+                await asyncio.sleep(self.delay_per_chunk_s)
+            if cancel_event.is_set():
+                return
+            yield chunk

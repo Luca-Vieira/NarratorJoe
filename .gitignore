@@ -1,47 +1,36 @@
-﻿# Gradle / Java
-.gradle/
-build/
-bin/
-out/
-*.class
-run/
-
-# IDE
-.idea/
-*.iml
-*.iws
-*.ipr
-.vscode/
+# Secrets & local runtime state (NEVER commit)
+.env
+bridge/.env
+bridge/secrets.json
+bridge/narrator_config.json
+bridge/bridge.log
+bridge/models/
+*.onnx
+*.bin
+*.wav
 
 # Python
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
-.Python
 .venv/
-env/
 venv/
-ENV/
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
 .pytest_cache/
+*.egg-info/
+dist/
+build/
 
-# AI Narrator runtime logs and IPC flags
-*.log
-*.tmp
-trigger.flag
-.env
+# Java / Gradle / Minecraft
+mod/.gradle/
+mod/build/
+mod/run/
+mod/out/
+*.jar
+!mod/gradle/wrapper/gradle-wrapper.jar
+
+# IDEs & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

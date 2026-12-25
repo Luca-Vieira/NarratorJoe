@@ -1,99 +1,142 @@
+from __future__ import annotations
+
+import json
 import os
-import tomllib
-from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+
 from dotenv import load_dotenv
+from loguru import logger
+from pydantic import BaseModel, Field
 
-@dataclass
-class BridgeConfig:
-    path: Path
-    cycle_interval_s: int = 60
-    poll_interval_s: int = 1
-    mod_dead_timeout_s: int = 30
 
-@dataclass
-class LLMConfig:
-    provider: str = "openai"
-    model: str = "gpt-4o-mini"
-    temperature: float = 0.7
-    max_tokens: int = 300
-    timeout_s: int = 30
-    max_retries: int = 3
-    retry_base_delay_s: float = 1.0
-    retry_max_delay_s: float = 8.0
-    enable_fallback: bool = True
+def mask_api_key(key: str | None) -> str:
+    if not key:
+        return "(nenhuma)"
+    clean = key.strip()
+    if len(clean) <= 8:
+        return "****"
+    return f"{clean[:4]}...{clean[-4:]}"
 
-@dataclass
-class PromptConfig:
-    system_prompt_file: str = ""
-    language: str = "pt-BR"
-    style: str = "storyteller"
-    max_chars: int = 400
 
-@dataclass
-class LoggingConfig:
-    level: str = "INFO"
-    rotation: str = "10 MB"
-    retention: str = "30 days"
-    ring_buffer_size: int = 500
+class RuntimeConfig(BaseModel):
+    """Live configuration synchronized with the Minecraft mod via `/narrator` commands."""
 
-@dataclass
-class Config:
-    bridge: BridgeConfig
-    llm: LLMConfig
-    prompt: PromptConfig
-    logging: LoggingConfig
+    tone: str = "chronicle"
+    custom_tone: str = ""
+    language: str = "pt-br"
+    subtitles_enabled: bool = True
+    spacing_s: float = Field(default=15.0, ge=2.0, le=300.0)
+    variance_s: float = Field(default=5.0, ge=0.0, le=120.0)
+    resume_pause_max_s: float = Field(default=15.0, ge=0.0, le=120.0)
+    llm_provider: str = "gemini"
+    llm_model: str = "gemini-3.5-flash-lite"
+    tts_engine: Literal["kokoro", "piper", "gemini", "openai", "elevenlabs", "off"] = "kokoro"
+    tts_model: str = ""
+    tts_voice: str = "pm_alex"
+    tts_speed: float = Field(default=1.05, ge=0.6, le=1.8)
+    volume_percent: int = Field(default=90, ge=0, le=100)
+    audio_sink: Literal["bridge", "minecraft_openal"] = "bridge"
 
-    @classmethod
-    def load(cls, config_path: Path | str = "narrator_config.toml") -> "Config":
+    def clamped_variance(self) -> float:
+        return min(self.variance_s, max(0.0, self.spacing_s - 1.0))
+
+
+class SecretsStore:
+    """Local-only secret persistence for API keys set via `/narrator apikey`."""
+
+    def __init__(self, secrets_path: Path):
+        self.path = secrets_path
+        self._secrets: dict[str, str] = {}
+        self.load()
+
+    def load(self) -> None:
+        if self.path.exists():
+            try:
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    self._secrets = {str(k): str(v) for k, v in data.items() if v}
+            except Exception as exc:
+                logger.warning("Failed to read secrets store {}: {}", self.path, exc)
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(self._secrets, indent=2), encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(self.path)
+
+    def get_api_key(self, provider: str = "gemini") -> str | None:
+        key = self._secrets.get(provider)
+        if key:
+            return key
+        env_map = {
+            "gemini": "GEMINI_API_KEY",
+            "gemini_tts": "GEMINI_TTS_API_KEY",
+            "openai": "OPENAI_API_KEY",
+            "openai_tts": "OPENAI_API_KEY",
+            "elevenlabs": "ELEVENLABS_API_KEY",
+            "elevenlabs_tts": "ELEVENLABS_API_KEY",
+            "anthropic": "ANTHROPIC_API_KEY",
+        }
+        env_name = env_map.get(provider, f"{provider.upper()}_API_KEY")
+        val = os.getenv(env_name, "").strip()
+        return val or None
+
+    def set_api_key(self, api_key: str, provider: str = "gemini") -> str:
+        clean = api_key.strip()
+        self._secrets[provider] = clean
+        self._save()
+        return mask_api_key(clean)
+
+    def clear_api_key(self, provider: str = "gemini") -> None:
+        if provider in self._secrets:
+            del self._secrets[provider]
+            self._save()
+
+
+class BridgeSettings:
+    """Combines environment settings, persisted RuntimeConfig, and SecretsStore."""
+
+    def __init__(self, base_dir: Path | None = None):
         load_dotenv()
+        self.base_dir = base_dir or Path.cwd()
+        self.ws_host = os.getenv("NARRATOR_WS_HOST", "127.0.0.1")
+        self.ws_port = int(os.getenv("NARRATOR_WS_PORT", "8765"))
+        self.models_dir = Path(os.getenv("NARRATOR_MODELS_DIR", str(self.base_dir / "models")))
+        self.tts_threads = max(1, min(8, int(os.getenv("NARRATOR_TTS_THREADS", "2"))))
 
-        cfg_file = Path(config_path)
-        data = {}
-        if cfg_file.exists():
-            with open(cfg_file, "rb") as f:
-                data = tomllib.load(f)
+        self.config_path = self.base_dir / "narrator_config.json"
+        self.secrets = SecretsStore(self.base_dir / "secrets.json")
+        self.runtime = self._load_runtime_config()
 
-        bridge_data = data.get("bridge", {})
-        raw_bridge_path = os.environ.get("NARRATOR_BRIDGE_PATH") or bridge_data.get("path", "~/ai-narrator")
-        bridge_path = Path(os.path.expanduser(raw_bridge_path)).resolve()
+    def _load_runtime_config(self) -> RuntimeConfig:
+        if self.config_path.exists():
+            try:
+                raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+                return RuntimeConfig.model_validate(raw)
+            except Exception as exc:
+                logger.warning("Invalid {}, using defaults: {}", self.config_path, exc)
+        cfg = RuntimeConfig()
+        self.save_runtime_config(cfg)
+        return cfg
 
-        llm_data = data.get("llm", {})
-        env_provider = os.environ.get("NARRATOR_LLM_PROVIDER")
-        if env_provider:
-            llm_data["provider"] = env_provider
+    def save_runtime_config(self, cfg: RuntimeConfig | None = None) -> None:
+        if cfg is not None:
+            self.runtime = cfg
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.config_path.with_suffix(".json.tmp")
+        tmp.write_text(self.runtime.model_dump_json(indent=2), encoding="utf-8")
+        tmp.replace(self.config_path)
 
-        prompt_data = data.get("prompt", {})
-        logging_data = data.get("logging", {})
-
-        return cls(
-            bridge=BridgeConfig(
-                path=bridge_path,
-                cycle_interval_s=bridge_data.get("cycle_interval_s", 60),
-                poll_interval_s=bridge_data.get("poll_interval_s", 1),
-                mod_dead_timeout_s=bridge_data.get("mod_dead_timeout_s", 30),
-            ),
-            llm=LLMConfig(
-                provider=llm_data.get("provider", "openai"),
-                model=llm_data.get("model", "gpt-4o-mini"),
-                temperature=float(llm_data.get("temperature", 0.7)),
-                max_tokens=int(llm_data.get("max_tokens", 300)),
-                timeout_s=int(llm_data.get("timeout_s", 30)),
-                max_retries=int(llm_data.get("max_retries", 3)),
-                retry_base_delay_s=float(llm_data.get("retry_base_delay_s", 1.0)),
-                retry_max_delay_s=float(llm_data.get("retry_max_delay_s", 8.0)),
-                enable_fallback=bool(llm_data.get("enable_fallback", True)),
-            ),
-            prompt=PromptConfig(
-                system_prompt_file=prompt_data.get("system_prompt_file", ""),
-                language=prompt_data.get("language", "pt-BR"),
-                style=prompt_data.get("style", "storyteller"),
-                max_chars=int(prompt_data.get("max_chars", 400)),
-            ),
-            logging=LoggingConfig(
-                level=logging_data.get("level", "INFO"),
-                rotation=logging_data.get("rotation", "10 MB"),
-                retention=logging_data.get("retention", "30 days"),
-                ring_buffer_size=int(logging_data.get("ring_buffer_size", 500)),
-            ),
-        )
+    def update_runtime(self, partial: dict) -> RuntimeConfig:
+        merged = self.runtime.model_dump()
+        for k, v in partial.items():
+            if k in merged and v is not None:
+                merged[k] = v
+        updated = RuntimeConfig.model_validate(merged)
+        self.save_runtime_config(updated)
+        return updated

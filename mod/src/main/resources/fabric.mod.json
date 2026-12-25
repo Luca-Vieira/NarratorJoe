@@ -1,31 +1,23 @@
 {
   "schemaVersion": 1,
-  "id": "ai-narrator",
+  "id": "narratorjoe",
   "version": "${version}",
-  "name": "AI Narrator",
-  "description": "Mod que coleta eventos do Minecraft para um narrador AI externo via Python bridge.",
+  "name": "NarratorJoe",
+  "description": "Real-time semantic AI narrator with latency-aware voice sync for Minecraft 26.4.",
   "authors": [
-    "AI Narrator Team"
+    "Luca Vieira"
   ],
-  "contact": {},
   "license": "MIT",
-  "icon": "assets/ai-narrator/icon.png",
-  "environment": "*",
+  "environment": "client",
   "entrypoints": {
-    "main": [
-      "com.example.ainarrator.AINarratorMod"
-    ],
     "client": [
-      "com.example.ainarrator.AINarratorClient"
+      "com.narratorjoe.NarratorJoeClient"
     ]
   },
-  "mixins": [
-    "ai-narrator.mixins.json"
-  ],
   "depends": {
-    "fabricloader": ">=0.16.0",
-    "minecraft": "~1.21.1",
-    "java": ">=21",
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
     "fabric-api": "*"
   }
 }

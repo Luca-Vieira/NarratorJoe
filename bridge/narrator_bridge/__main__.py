@@ -1,24 +1,43 @@
+from __future__ import annotations
+
+import asyncio
 import sys
+from pathlib import Path
+
 from loguru import logger
-from .config import Config
-from .logging_setup import setup_logging
-from .loop import MainLoop
 
-def main():
+from .config import BridgeSettings
+from .server import NarratorBridgeServer
+
+
+def main() -> None:
+    base_dir = Path.cwd()
+    logger.remove()
+
+    # Guard against pythonw.exe on Windows where sys.stderr is None
+    if sys.stderr is not None:
+        logger.add(
+            sys.stderr,
+            level="INFO",
+            format="<green>{time:HH:mm:ss}</green> | <level>{level:<7}</level> | {message}",
+        )
+
+    logger.add(
+        base_dir / "bridge.log",
+        level="INFO",
+        rotation="5 MB",
+        retention=2,
+        encoding="utf-8",
+        format="{time:YYYY-MM-DD HH:mm:ss} | {level:<7} | {message}",
+    )
+
+    settings = BridgeSettings(base_dir=base_dir)
+    server = NarratorBridgeServer(settings)
     try:
-        config = Config.load()
-    except Exception as e:
-        print(f"Erro carregando configuração: {e}", file=sys.stderr)
-        sys.exit(1)
+        asyncio.run(server.run_forever())
+    except KeyboardInterrupt:
+        logger.info("NarratorJoe Bridge encerrado pelo usuário.")
 
-    setup_logging(config.logging, config.bridge.path)
-    logger.info("AI Narrator Bridge inicializado")
-    logger.info(f"Bridge path: {config.bridge.path}")
-    logger.info(f"LLM Provider: {config.llm.provider} (Modelo: {config.llm.model})")
-    logger.info(f"Intervalo de ciclo: {config.bridge.cycle_interval_s}s | Poll: {config.bridge.poll_interval_s}s")
-
-    loop = MainLoop(config)
-    loop.run()
 
 if __name__ == "__main__":
     main()

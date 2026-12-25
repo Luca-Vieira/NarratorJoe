@@ -1,95 +1,81 @@
-import json
-import pytest
-from narrator_bridge.schemas import State, Window, Heartbeat
+from narrator_bridge.schemas import LivePulsePayload, SnapshotPayload, WireEnvelope
 
-def test_state_schema_parsing():
-    raw_state = {
-        "seq": 42,
-        "updated_at": 1788398627884,
-        "player": {
-            "name": "BusinessCapybara",
-            "dimension": "minecraft:overworld",
-            "pos": {"x": 119, "y": 81, "z": 644},
-            "health": 20.0,
-            "food": 20,
-            "day_time": 13400,
-            "period": "noite",
-            "weather": {"raining": False, "thundering": False},
-            "biome": {
-                "current": {"id": "minecraft:savanna", "since_t": 1788398000000, "pos": {"x": 119, "y": 81, "z": 644}},
-                "previous": {"id": "minecraft:plains", "since_t": 1788397000000, "until_t": 1788398000000}
-            },
-            "spawn": {
-                "current": {"pos": {"x": 120, "y": 80, "z": 650}, "set_t": 1788397000000, "is_home": True, "dwell_ms": 650000},
-                "previous": {"pos": {"x": 10, "y": 65, "z": 10}, "set_t": 1788390000000, "is_home": False, "dwell_ms": 0}
-            },
-            "held_items_recent": [
-                {"item": "minecraft:netherite_sword", "since_t": 1788398520000},
-                {"item": "minecraft:iron_ingot", "since_t": 1788398500000}
-            ],
-            "entities_nearby": {
-                "hostil": {"minecraft:zombie": 3},
-                "passivo": {"minecraft:cow": 2},
-                "neutro": {},
-                "players": 0
-            },
-            "paused": False
-        }
-    }
-    state = State.model_validate(raw_state)
-    assert state.seq == 42
-    assert state.player.name == "BusinessCapybara"
-    assert state.player.health == 20.0
-    assert state.player.biome.current.id == "minecraft:savanna"
-    assert state.player.spawn.current.is_home is True
 
-def test_window_schema_parsing_with_combat():
-    raw_window = {
-        "seq": 42,
-        "window_start": 1788398567884,
-        "window_end": 1788398627884,
-        "activity": {
-            "blocks_placed": {"minecraft:sand": 12},
-            "blocks_broken": {"minecraft:short_grass": 14},
-            "items_gained": {"minecraft:iron_ingot": 5},
-            "items_lost": {"minecraft:acacia_planks": 264},
-            "mobs_killed": {"minecraft:pig": 1, "minecraft:villager": 4},
-            "containers_opened": {"minecraft:chest": 5},
-            "stations_used": {"minecraft:furnace": 1, "minecraft:brewing_stand": 3},
-            "combat_window": {
-                "damage_dealt": {"minecraft:zombie": 18.5, "minecraft:pig": 6.0},
-                "damage_taken": {"fall": 4.0, "minecraft:zombie": 8.0},
-                "kills": [
-                    {"entity": "minecraft:zombie", "t": 1788398583000, "weapon": "minecraft:netherite_sword", "damage": 18.5},
-                    {"entity": "minecraft:pig", "t": 1788398590000, "weapon": "minecraft:netherite_sword", "damage": 6.0}
-                ],
-                "deaths_nearby": [
-                    {"entity": "minecraft:villager", "cause": "mob", "t": 1788398595000, "pos": {"x": 125, "y": 80, "z": 640}, "distance": 7.2}
-                ],
-                "player_death": None
-            }
+def test_snapshot_payload_validates_structured_v2_json():
+    raw = {
+        "schema_version": 2,
+        "sync": {
+            "seq": 7,
+            "captured_active_ms": 42000,
+            "captured_wall_ms": 1798197400000,
+            "window_duration_ms": 12000,
+            "trigger": "urgent_creeper_ignited",
+            "priority": "URGENT",
+            "max_ttl_ms": 4500,
         },
-        "highlights": [
-            {"type": "advancement", "text": "Acquire Hardware", "t": 1788398583816},
-            {"type": "effect_gained", "effect": "minecraft:poison", "amplifier": 1, "t": 1788398583000},
-            {"type": "food_low", "food": 4, "t": 1788398590000}
-        ]
+        "scene": {
+            "activity": "combat",
+            "tension": 0.9,
+            "environment": "deep_dark_cave",
+            "biome": "minecraft:dripstone_caves",
+            "dimension": "minecraft:overworld",
+            "time_of_day": "night",
+            "weather": "clear",
+            "light_level": 2,
+            "can_see_sky": False,
+            "y_level": -32,
+        },
+        "player": {
+            "name": "Luca",
+            "health": {"current": 6.0, "max": 20.0, "delta": -8.0},
+            "food": {"current": 10, "delta": -2},
+            "main_hand": "minecraft:iron_pickaxe",
+            "off_hand": "minecraft:torch",
+            "movement": "sprinting",
+            "looking_at": {"type": "entity", "id": "minecraft:creeper", "distance": 3.8},
+        },
+        "radar": {
+            "threats": [
+                {
+                    "id": "minecraft:creeper",
+                    "distance": 3.8,
+                    "bearing": "ahead",
+                    "line_of_sight": True,
+                    "state": "ignited",
+                }
+            ],
+            "notable": [],
+            "ambient": {"minecraft:bat": 2},
+        },
+        "other_players": [
+            {"name": "Alex", "distance": 12.4, "bearing": "behind_left", "main_hand": "minecraft:diamond_sword"}
+        ],
+        "episodes": [{"type": "mining", "total_blocks": 5, "primary": "minecraft:deepslate_diamond_ore"}],
+        "key_moments": [
+            {"salience": 96, "age_ms": 200, "event": "creeper_ignited_close", "detail": "3.8m ahead"}
+        ],
     }
-    window = Window.model_validate(raw_window)
-    assert window.seq == 42
-    assert window.window_end > window.window_start
-    assert "minecraft:zombie" in window.activity.combat_window.damage_dealt
-    assert len(window.activity.combat_window.kills) == 2
-    assert len(window.highlights) == 3
 
-def test_heartbeat_parsing():
-    raw_hb = {
-        "last_seen": 1788398627884,
-        "tps": 19.8,
-        "player_count": 1,
-        "mod_version": "0.1.0",
-        "seq": 42
-    }
-    hb = Heartbeat.model_validate(raw_hb)
-    assert hb.tps == 19.8
-    assert hb.seq == 42
+    snap = SnapshotPayload.model_validate(raw)
+    assert snap.schema_version == 2
+    assert snap.sync.priority == "URGENT"
+    assert snap.radar.threats[0].state == "ignited"
+    assert snap.other_players[0].name == "Alex"
+    assert snap.key_moments[0].salience == 96
+
+
+def test_wire_envelope_and_live_pulse():
+    env = WireEnvelope.model_validate(
+        {
+            "protocol_version": 2,
+            "type": "LIVE_PULSE",
+            "session_id": "sess-1",
+            "game_active_ms": 15000,
+            "wall_ms": 1798197400000,
+            "payload": {"game_active_ms": 15000, "health": 18.0, "threat_count": 1, "alive": True},
+        }
+    )
+    pulse = LivePulsePayload.model_validate(env.payload)
+    assert env.type == "LIVE_PULSE"
+    assert pulse.health == 18.0
+    assert pulse.threat_count == 1
