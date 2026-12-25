@@ -129,6 +129,76 @@ public final class NarratorCommands {
                         feedback(ctx.getSource(), "Tom do narrador alterado para: " + preset, ChatFormatting.GREEN);
                         return 1;
                     })))
+            // /narrator mode <organic|minimal|dynamic|chatty|events_only>
+            .then(literal("mode")
+                .then(argument("mode", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        for (String m : ModConfig.PACING_MODES) builder.suggest(m);
+                        return builder.buildFuture();
+                    })
+                    .executes(ctx -> {
+                        String mode = StringArgumentType.getString(ctx, "mode").toLowerCase();
+                        if (!ModConfig.PACING_MODES.contains(mode)) {
+                            feedback(ctx.getSource(),
+                                "Modo inválido. Use: " + String.join(", ", ModConfig.PACING_MODES),
+                                ChatFormatting.RED);
+                            return 0;
+                        }
+                        ModConfig cfg = client.getConfig();
+                        cfg.pacingMode = mode;
+                        cfg.save();
+                        client.syncConfigToBridge();
+                        String desc = switch (mode) {
+                            case "organic" -> "natural (pausas silenciosas de 1-3min na calma, mais ativo em ação)";
+                            case "minimal" -> "contemplativo (silêncios longos de 2-5min, só fala no que marca)";
+                            case "dynamic" -> "contrastes fortes (silêncios seguidos de rajadas + mistura de falas curtas e longas)";
+                            case "chatty" -> "falante (segue seu spacing sem silêncios longos)";
+                            case "events_only" -> "apenas eventos marcantes (silêncio total na rotina)";
+                            default -> mode;
+                        };
+                        feedback(ctx.getSource(), "Modo de ritmo alterado para " + mode + ": " + desc, ChatFormatting.GREEN);
+                        return 1;
+                    })))
+            // /narrator length <auto|short|medium|long|varied>
+            .then(literal("length")
+                .then(argument("variation", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        for (String l : ModConfig.LENGTH_VARIATIONS) builder.suggest(l);
+                        return builder.buildFuture();
+                    })
+                    .executes(ctx -> {
+                        String val = StringArgumentType.getString(ctx, "variation").toLowerCase();
+                        if (!ModConfig.LENGTH_VARIATIONS.contains(val)) {
+                            feedback(ctx.getSource(),
+                                "Variação inválida. Use: " + String.join(", ", ModConfig.LENGTH_VARIATIONS),
+                                ChatFormatting.RED);
+                            return 0;
+                        }
+                        ModConfig cfg = client.getConfig();
+                        cfg.lengthVariation = val;
+                        cfg.save();
+                        client.syncConfigToBridge();
+                        feedback(ctx.getSource(), "Variação de tamanho das falas: " + val, ChatFormatting.GREEN);
+                        return 1;
+                    })))
+            // /narrator silence <on|off>
+            .then(literal("silence")
+                .then(literal("on").executes(ctx -> {
+                    ModConfig cfg = client.getConfig();
+                    cfg.smartSilence = true;
+                    cfg.save();
+                    client.syncConfigToBridge();
+                    feedback(ctx.getSource(), "Silêncio inteligente: LIGADO (o narrador fica quieto quando nada relevante acontece).", ChatFormatting.GREEN);
+                    return 1;
+                }))
+                .then(literal("off").executes(ctx -> {
+                    ModConfig cfg = client.getConfig();
+                    cfg.smartSilence = false;
+                    cfg.save();
+                    client.syncConfigToBridge();
+                    feedback(ctx.getSource(), "Silêncio inteligente: DESLIGADO (narra em todos os ciclos).", ChatFormatting.YELLOW);
+                    return 1;
+                })))
             // /narrator subtitles <on|off>
             .then(literal("subtitles")
                 .then(literal("on").executes(ctx -> {
@@ -437,8 +507,11 @@ public final class NarratorCommands {
 
         feedback(src, "=== NarratorJoe v2 Status ===", ChatFormatting.GOLD);
         feedback(src, "Bridge: " + conn + " | Ciclo do Jogo: " + client.getLifecycleState(), connColor);
-        feedback(src, String.format("Tom: %s | Legendas: %s | Espaçamento: %.1fs (±%.1fs)",
+        feedback(src, String.format("Tom: %s | Modo: %s | Tamanho: %s | Silêncio: %s",
             cfg.tone.equals("custom") ? "custom" : cfg.tone,
+            cfg.pacingMode, cfg.lengthVariation,
+            cfg.smartSilence ? "ON" : "OFF"), ChatFormatting.GRAY);
+        feedback(src, String.format("Legendas: %s | Espaçamento: %.1fs (±%.1fs)",
             cfg.subtitlesEnabled ? "ON" : "OFF",
             cfg.spacingSeconds, cfg.varianceSeconds), ChatFormatting.GRAY);
         String ttsKeyInfo = CLOUD_TTS_PROVIDERS.contains(cfg.ttsEngine)
@@ -462,6 +535,7 @@ public final class NarratorCommands {
         feedback(src, "=== Comandos /narrator (Client-Side) ===", ChatFormatting.GOLD);
         feedback(src, "/narrator status | pause | resume | test", ChatFormatting.WHITE);
         feedback(src, "/narrator tone <chronicle|ironic|epic|documentary|tense|chill|custom ...>", ChatFormatting.WHITE);
+        feedback(src, "/narrator mode <organic|minimal|dynamic|chatty|events_only> | length <auto|short|medium|long|varied> | silence <on|off>", ChatFormatting.WHITE);
         feedback(src, "/narrator subtitles <on|off>", ChatFormatting.WHITE);
         feedback(src, "/narrator spacing <segundos>  &  /narrator variance <segundos>", ChatFormatting.WHITE);
         feedback(src, "/narrator apikey <sua_chave_gemini> | status | clear", ChatFormatting.WHITE);

@@ -22,6 +22,7 @@ class MockStreamingProvider(LLMProvider):
         system_prompt: str,
         user_prompt: str,
         cancel_event: asyncio.Event,
+        max_output_tokens: int = 160,
     ) -> AsyncIterator[str]:
         for chunk in self.chunks:
             if cancel_event.is_set():

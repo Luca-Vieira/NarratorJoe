@@ -66,6 +66,7 @@ class GeminiStreamingProvider(LLMProvider):
         user_prompt: str,
         model_name: str,
         with_thinking: bool = True,
+        max_output_tokens: int = 160,
     ):
         from google.genai import types
 
@@ -74,14 +75,14 @@ class GeminiStreamingProvider(LLMProvider):
             merged_contents = f"INSTRUÇÕES DO NARRADOR:\n{system_prompt}\n\n{user_prompt}"
             config = types.GenerateContentConfig(
                 temperature=0.85,
-                max_output_tokens=160,
+                max_output_tokens=max_output_tokens,
             )
             return merged_contents, config
 
         kwargs: dict = {
             "system_instruction": system_prompt,
             "temperature": 0.85,
-            "max_output_tokens": 160,
+            "max_output_tokens": max_output_tokens,
         }
         if with_thinking:
             lower = model_name.lower()
@@ -99,10 +100,13 @@ class GeminiStreamingProvider(LLMProvider):
         system_prompt: str,
         user_prompt: str,
         api_version: str | None = None,
+        max_output_tokens: int = 160,
     ):
         client = self._ensure_client(api_version=api_version)
-        contents, config = self._build_request(system_prompt, user_prompt, model_name, with_thinking=True)
-        logger.debug("Calling Gemini/Gemma stream (model={}, api_version={})", model_name, self._client_api_version)
+        contents, config = self._build_request(
+            system_prompt, user_prompt, model_name, with_thinking=True, max_output_tokens=max_output_tokens
+        )
+        logger.debug("Calling Gemini/Gemma stream (model={}, api_version={}, max_tokens={})", model_name, self._client_api_version, max_output_tokens)
         try:
             return await client.aio.models.generate_content_stream(
                 model=model_name,
@@ -117,6 +121,7 @@ class GeminiStreamingProvider(LLMProvider):
                 plain_contents, plain_cfg = self._build_request(
                     system_prompt, user_prompt, "gemma-compat" if "developer instruction" in err_str.lower() else model_name,
                     with_thinking=False,
+                    max_output_tokens=max_output_tokens,
                 )
                 return await client.aio.models.generate_content_stream(
                     model=model_name,
@@ -130,19 +135,22 @@ class GeminiStreamingProvider(LLMProvider):
         system_prompt: str,
         user_prompt: str,
         cancel_event: asyncio.Event,
+        max_output_tokens: int = 160,
     ) -> AsyncIterator[str]:
         if not self.api_key:
             raise RuntimeError("Gemini API key não configurada. Use `/narrator apikey <chave>` no Minecraft.")
 
         model_to_use = self.model
         try:
-            stream = await self._open_stream(model_to_use, system_prompt, user_prompt)
+            stream = await self._open_stream(model_to_use, system_prompt, user_prompt, max_output_tokens=max_output_tokens)
         except Exception as exc:
             err_str = str(exc)
             if "404" in err_str and self._client_api_version != "v1beta":
                 logger.info("Model {} returned 404 on {}, retrying with v1beta...", model_to_use, self._client_api_version)
                 try:
-                    stream = await self._open_stream(model_to_use, system_prompt, user_prompt, api_version="v1beta")
+                    stream = await self._open_stream(
+                        model_to_use, system_prompt, user_prompt, api_version="v1beta", max_output_tokens=max_output_tokens
+                    )
                 except Exception as exc2:
                     if ("404" in str(exc2) or "503" in str(exc2) or "429" in str(exc2)) and model_to_use != FALLBACK_FLASH_MODEL:
                         logger.warning(
@@ -151,12 +159,16 @@ class GeminiStreamingProvider(LLMProvider):
                             exc2,
                             FALLBACK_FLASH_MODEL,
                         )
-                        stream = await self._open_stream(FALLBACK_FLASH_MODEL, system_prompt, user_prompt, api_version="v1")
+                        stream = await self._open_stream(
+                            FALLBACK_FLASH_MODEL, system_prompt, user_prompt, api_version="v1", max_output_tokens=max_output_tokens
+                        )
                     else:
                         raise
             elif ("503" in err_str or "404" in err_str or "429" in err_str) and model_to_use != FALLBACK_FLASH_MODEL:
                 logger.warning("Model {} unavailable/exhausted ({}), falling back to {}", model_to_use, err_str, FALLBACK_FLASH_MODEL)
-                stream = await self._open_stream(FALLBACK_FLASH_MODEL, system_prompt, user_prompt, api_version="v1")
+                stream = await self._open_stream(
+                    FALLBACK_FLASH_MODEL, system_prompt, user_prompt, api_version="v1", max_output_tokens=max_output_tokens
+                )
             else:
                 raise
 

@@ -140,7 +140,12 @@ public final class NarratorJoeClient implements ClientModInitializer {
         ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> {
             if (lifecycleState == GameLifecycleState.ACTIVE) {
                 String senderName = sender != null ? sender.name() : "";
-                collector.onChatMessage(senderName, message);
+                collector.onChatMessage(
+                    senderName,
+                    message,
+                    Minecraft.getInstance(),
+                    urgentPayload -> sendEnvelope(BridgeProtocol.MSG_SNAPSHOT, urgentPayload)
+                );
             }
         });
 
@@ -205,7 +210,7 @@ public final class NarratorJoeClient implements ClientModInitializer {
 
     private void sendHello() {
         JsonObject payload = new JsonObject();
-        payload.addProperty("mod_version", "2.1.0");
+        payload.addProperty("mod_version", "2.3.0");
         payload.addProperty("minecraft_version", "26.4");
         payload.addProperty("game_state", lifecycleState.name());
         payload.add("config", config.toBridgeConfigJson());

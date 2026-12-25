@@ -68,6 +68,7 @@ class LLMProvider(ABC):
         system_prompt: str,
         user_prompt: str,
         cancel_event: asyncio.Event,
+        max_output_tokens: int = 160,
     ) -> AsyncIterator[str]:
         """Yields incremental text chunks until completion or cancel_event is set."""
         if False:  # pragma: no cover

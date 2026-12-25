@@ -26,6 +26,12 @@ public final class ModConfig {
     public static final List<String> PRESET_TONES = List.of(
         "chronicle", "ironic", "epic", "documentary", "tense", "chill"
     );
+    public static final List<String> PACING_MODES = List.of(
+        "organic", "minimal", "dynamic", "chatty", "events_only"
+    );
+    public static final List<String> LENGTH_VARIATIONS = List.of(
+        "auto", "short", "medium", "long", "varied"
+    );
 
     public String bridgeUrl = "ws://127.0.0.1:8765/ws";
     public boolean autoStartBridge = true;
@@ -34,6 +40,9 @@ public final class ModConfig {
     public String customTone = "";
     public String language = "pt-br";
     public boolean subtitlesEnabled = true;
+    public String pacingMode = "organic";
+    public String lengthVariation = "auto";
+    public boolean smartSilence = true;
     public double spacingSeconds = 15.0;
     public double varianceSeconds = 5.0;
     public double resumePauseMaxSeconds = 15.0;
@@ -94,6 +103,8 @@ public final class ModConfig {
         if (tone == null || tone.isBlank()) tone = "chronicle";
         if (customTone == null) customTone = "";
         if (language == null || language.isBlank()) language = "pt-br";
+        if (pacingMode == null || !PACING_MODES.contains(pacingMode)) pacingMode = "organic";
+        if (lengthVariation == null || !LENGTH_VARIATIONS.contains(lengthVariation)) lengthVariation = "auto";
         if (llmProvider == null || llmProvider.isBlank()) llmProvider = "gemini";
         if (llmModel == null || llmModel.isBlank()) llmModel = "gemini-3.5-flash-lite";
         if (ttsEngine == null || ttsEngine.isBlank()) ttsEngine = "kokoro";
@@ -115,6 +126,9 @@ public final class ModConfig {
         obj.addProperty("custom_tone", customTone);
         obj.addProperty("language", language);
         obj.addProperty("subtitles_enabled", subtitlesEnabled);
+        obj.addProperty("pacing_mode", pacingMode);
+        obj.addProperty("length_variation", lengthVariation);
+        obj.addProperty("smart_silence", smartSilence);
         obj.addProperty("spacing_s", spacingSeconds);
         obj.addProperty("variance_s", varianceSeconds);
         obj.addProperty("resume_pause_max_s", resumePauseMaxSeconds);

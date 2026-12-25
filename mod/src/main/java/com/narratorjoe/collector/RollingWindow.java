@@ -137,13 +137,20 @@ public final class RollingWindow {
         recordMoment("death_msg_" + clean.hashCode(), 80, nowActiveMs, "game_death_event", clean);
     }
 
-    public synchronized void recordChatMessage(String sender, String text, long nowActiveMs) {
-        String clean = truncate(text, 120);
+    public synchronized void recordChatMessage(String sender, String text, boolean addressedNarrator, long nowActiveMs) {
+        String clean = truncate(text, 140);
         if (clean.isEmpty()) return;
+        String cleanSender = sender == null ? "" : truncate(sender, 32);
         if (chatMessages.size() >= 3) {
             chatMessages.removeFirst();
         }
-        chatMessages.add(new ChatSnippet(sender == null ? "" : truncate(sender, 32), clean, nowActiveMs));
+        chatMessages.add(new ChatSnippet(cleanSender, clean, nowActiveMs));
+        String detail = cleanSender.isEmpty() ? clean : (cleanSender + ": " + clean);
+        if (addressedNarrator) {
+            recordMoment("chat_narrator", 90, nowActiveMs, "chat_addressed_narrator", detail);
+        } else {
+            recordMoment("chat_msg", 66, nowActiveMs, "player_chat", detail);
+        }
     }
 
     public synchronized void recordAttack(String entityId, long nowActiveMs) {

@@ -51,6 +51,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Continuous client-side semantic collector for NarratorJoe v2.1.
@@ -63,6 +65,8 @@ import java.util.function.Consumer;
  */
 public final class SemanticCollector {
     private static final int SCHEMA_VERSION = 2;
+    private static final Pattern NARRATOR_MENTION_RE = Pattern.compile("\\b(joe|narrador|narrator)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ANGLE_CHAT_RE = Pattern.compile("^<([^>]{1,32})>\\s+(.+)$");
     private static final EquipmentSlot[] ARMOR_SLOTS = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
@@ -166,17 +170,33 @@ public final class SemanticCollector {
             }
         } else if (key.startsWith("death.")) {
             window.recordDeathMessage(raw, nowActiveMs);
+        } else {
+            // Some multiplayer servers send player chat via GAME system messages as `<Player> text`
+            Matcher m = ANGLE_CHAT_RE.matcher(raw.trim());
+            if (m.matches()) {
+                handleIncomingChat(m.group(1), m.group(2), mc, urgentSink);
+            }
         }
     }
 
     /**
-     * Captures recent player chat messages (truncated, ignoring mod notices).
+     * Captures player chat messages. If the message addresses Joe/Narrator directly,
+     * emits an urgent snapshot so the narrator replies right away.
      */
-    public void onChatMessage(String sender, Component message) {
+    public void onChatMessage(String sender, Component message, Minecraft mc, Consumer<JsonObject> urgentSink) {
         if (message == null) return;
         String raw = message.getString();
         if (raw == null || raw.isBlank() || raw.startsWith("[NarratorJoe]")) return;
-        window.recordChatMessage(sender, raw, clock.nowActiveMs());
+        handleIncomingChat(sender, raw, mc, urgentSink);
+    }
+
+    private void handleIncomingChat(String sender, String rawText, Minecraft mc, Consumer<JsonObject> urgentSink) {
+        long nowActiveMs = clock.nowActiveMs();
+        boolean addressed = NARRATOR_MENTION_RE.matcher(rawText).find();
+        window.recordChatMessage(sender, rawText, addressed, nowActiveMs);
+        if (addressed && mc.player != null && mc.level != null) {
+            emitUrgentIfReady("chat_mention", 3500L, mc, nowActiveMs, urgentSink);
+        }
     }
 
     /**

@@ -88,9 +88,10 @@ class SyncEngine:
         # Pause tracking
         self._paused_wall_s: float | None = None
 
-        # Active-game-time cadence & lookahead scheduler
+        # Active-game-time cadence, dynamic bursts, and silence scheduler
         self._next_speak_target_active_ms: int = 0
         self._snapshot_requested_for_target: bool = False
+        self._burst_remaining: int = 0
         self._job_counter: int = 0
         self._active_job: ActiveJob | None = None
         self._no_key_notified: bool = False
@@ -128,12 +129,30 @@ class SyncEngine:
     def expected_delay_s(self) -> float:
         return (self.ema_llm_ms + self.ema_tts_ms) / 1000.0
 
-    def sample_spacing_ms(self) -> int:
+    def sample_spacing_ms(self, for_burst: bool = False, quiet_breather: bool = False) -> int:
         cfg = self.settings.runtime
+        mode = cfg.pacing_mode
         var = cfg.clamped_variance()
         low = max(1.5, cfg.spacing_s - var)
         high = max(low, cfg.spacing_s + var)
-        return int(self._rng.uniform(low, high) * 1000.0)
+        base_s = self._rng.uniform(low, high)
+
+        if for_burst:
+            # Faster follow-up lines during exciting action/discoveries
+            factor = 0.50 if mode == "dynamic" else 0.65
+            return int(max(4.5, base_s * factor) * 1000.0)
+
+        if quiet_breather and cfg.smart_silence:
+            if mode == "minimal":
+                return int(self._rng.uniform(120.0, 270.0) * 1000.0)
+            if mode == "dynamic":
+                return int(self._rng.uniform(60.0, 150.0) * 1000.0)
+            if mode == "organic":
+                return int(self._rng.uniform(55.0, 140.0) * 1000.0)
+
+        if mode == "minimal":
+            return int(max(60.0, base_s * 3.5) * 1000.0)
+        return int(base_s * 1000.0)
 
     def start(self) -> None:
         self._stopped = False
@@ -196,6 +215,7 @@ class SyncEngine:
         self.latest_pulse = None
         self.prompt_builder.clear_memory()
         self._paused_wall_s = None
+        self._burst_remaining = 0
         self._no_key_notified = False
         self._schedule_next_target(from_active_ms=active_ms, initial=True)
 
@@ -345,10 +365,54 @@ class SyncEngine:
     # Scheduler & Predictive Lookahead Loop
     # ------------------------------------------------------------------
 
-    def _schedule_next_target(self, from_active_ms: int, initial: bool = False) -> None:
-        wait_ms = min(5000, self.sample_spacing_ms()) if initial else self.sample_spacing_ms()
+    def _schedule_next_target(self, from_active_ms: int, initial: bool = False, after_extended: bool = False) -> None:
+        cfg = self.settings.runtime
+        mode = cfg.pacing_mode
+
+        if initial:
+            wait_ms = min(5000, self.sample_spacing_ms()) if mode != "events_only" else 15_000
+        elif self._burst_remaining > 0:
+            self._burst_remaining -= 1
+            wait_ms = self.sample_spacing_ms(for_burst=True)
+            logger.debug("Burst follow-up scheduled in {:.1f}s (remaining={})", wait_ms / 1000.0, self._burst_remaining)
+        else:
+            # Occasionally take a natural multi-minute silence breather in organic/minimal/dynamic modes
+            breather_chance = 0.0
+            if cfg.smart_silence:
+                if mode == "minimal":
+                    breather_chance = 0.65
+                elif mode == "dynamic":
+                    breather_chance = 0.45 if after_extended else 0.30
+                elif mode == "organic":
+                    breather_chance = 0.38 if after_extended else 0.22
+            quiet_breather = self._rng.random() < breather_chance
+            wait_ms = self.sample_spacing_ms(quiet_breather=quiet_breather)
+            if quiet_breather:
+                logger.info("Natural silence breather scheduled ({:.0f}s, mode={})", wait_ms / 1000.0, mode)
+
         self._next_speak_target_active_ms = from_active_ms + wait_ms
         self._snapshot_requested_for_target = False
+
+    def _should_stay_silent_now(self) -> bool:
+        cfg = self.settings.runtime
+        mode = cfg.pacing_mode
+        pulse = self.latest_pulse
+
+        if mode == "events_only":
+            # Only speak on URGENT interrupts or high-tension / notable activity bursts
+            if pulse is None:
+                return True
+            return not (pulse.tension >= 0.40 or (pulse.has_activity and pulse.threat_count > 0))
+
+        if not cfg.smart_silence or mode == "chatty" or pulse is None:
+            return False
+
+        # If nothing meaningful happened and tension is low, stay quiet instead of rambling about nothing
+        if not pulse.has_activity and pulse.tension < 0.25:
+            max_silent_ms = 240_000 if mode == "minimal" else 150_000
+            if pulse.window_age_ms < max_silent_ms:
+                return True
+        return False
 
     async def _scheduler_loop(self) -> None:
         last_status_s = 0.0
@@ -358,20 +422,41 @@ class SyncEngine:
                 now_s = time.monotonic()
 
                 if self.game_state == GameLifecycleState.ACTIVE and self._active_job is None:
-                    # Predictive lookahead: request snapshot BEFORE target time by estimated pipeline latency!
+                    # Trigger burst cadence immediately when high tension spikes in dynamic/organic modes
+                    pulse = self.latest_pulse
+                    mode = self.settings.runtime.pacing_mode
+                    if (
+                        pulse is not None
+                        and pulse.tension >= 0.50
+                        and self._burst_remaining == 0
+                        and mode in ("dynamic", "organic")
+                    ):
+                        self._burst_remaining = 2 if mode == "dynamic" else 1
+                        # Pull target closer so the narrator wakes up from a long silence when action starts!
+                        soon_ms = self.last_game_active_ms + 3000
+                        if self._next_speak_target_active_ms > soon_ms + 4000:
+                            self._next_speak_target_active_ms = soon_ms
+                            self._snapshot_requested_for_target = False
+
                     lead_ms = int(min(6000.0, self.ema_llm_ms + self.ema_tts_ms + 350.0))
                     trigger_at = self._next_speak_target_active_ms - lead_ms
                     if not self._snapshot_requested_for_target and self.last_game_active_ms >= trigger_at:
-                        self._snapshot_requested_for_target = True
-                        await self.send_to_mod(
-                            {
-                                "type": "REQUEST_SNAPSHOT",
-                                "payload": {
-                                    "reason": "lookahead_ready",
-                                    "max_ttl_ms": max(8000, int((self.expected_delay_s() + 5.0) * 1000)),
-                                },
-                            }
-                        )
+                        if self._should_stay_silent_now():
+                            # Quietly extend silence without calling the LLM
+                            extra_ms = 25_000 if mode == "events_only" else int(self._rng.uniform(25.0, 55.0) * 1000.0)
+                            self._next_speak_target_active_ms = self.last_game_active_ms + extra_ms
+                            logger.debug("Smart silence active (mode={}): staying quiet +{}s", mode, extra_ms // 1000)
+                        else:
+                            self._snapshot_requested_for_target = True
+                            await self.send_to_mod(
+                                {
+                                    "type": "REQUEST_SNAPSHOT",
+                                    "payload": {
+                                        "reason": "lookahead_ready",
+                                        "max_ttl_ms": max(8000, int((self.expected_delay_s() + 5.0) * 1000)),
+                                    },
+                                }
+                            )
 
                 if now_s - last_status_s >= 1.5:
                     last_status_s = now_s
@@ -449,10 +534,12 @@ class SyncEngine:
                 config=self.settings.runtime,
                 expected_delay_s=self.expected_delay_s(),
             )
+            beat = self.prompt_builder.last_beat
             chunker = SentenceChunker(min_chars=18)
+            subtitle_chars = 0
 
             async def _handle_sentence(sentence: str) -> bool:
-                nonlocal first_sentence_at, speaking_started
+                nonlocal first_sentence_at, speaking_started, subtitle_chars
                 if job.cancel_event.is_set() or self.session_id != job.session_id:
                     return False
 
@@ -495,10 +582,14 @@ class SyncEngine:
                 self.bridge_state = "SPEAKING"
                 if not speaking_started:
                     speaking_started = True
+                    subtitle_chars = len(sentence)
                     await self.send_to_mod({"type": "SPEAKING_START", "payload": {"text": sentence, "job_id": job.job_id}})
                 else:
+                    # Keep HUD subtitles crisp during extended 3-4 sentence narrations
+                    should_append = (subtitle_chars + len(sentence) + 1) <= 145
+                    subtitle_chars = (subtitle_chars + len(sentence) + 1) if should_append else len(sentence)
                     await self.send_to_mod(
-                        {"type": "SPEAKING_CHUNK", "payload": {"text": sentence, "append": True, "job_id": job.job_id}}
+                        {"type": "SPEAKING_CHUNK", "payload": {"text": sentence, "append": should_append, "job_id": job.job_id}}
                     )
 
                 if audio_chunk is not None:
@@ -509,9 +600,18 @@ class SyncEngine:
                     await self._sleep_active_aware(reading_s, job.cancel_event)
                 return True
 
-            timeout_s = 14.0 if job.trigger == "manual_test" else (10.0 if job.priority == "URGENT" else 16.0)
+            timeout_s = (
+                26.0
+                if beat.style == "extended"
+                else (14.0 if job.trigger == "manual_test" else (10.0 if job.priority == "URGENT" else 16.0))
+            )
             async with asyncio.timeout(timeout_s):
-                async for token in self.llm.stream_tokens(system_prompt, user_prompt, job.cancel_event):
+                async for token in self.llm.stream_tokens(
+                    system_prompt,
+                    user_prompt,
+                    job.cancel_event,
+                    max_output_tokens=beat.max_output_tokens,
+                ):
                     if job.cancel_event.is_set():
                         return
                     for sentence in chunker.feed(token):
@@ -530,7 +630,16 @@ class SyncEngine:
             if spoken_sentences and not job.cancel_event.is_set():
                 full_text = " ".join(spoken_sentences)
                 self.prompt_builder.remember(full_text)
-                logger.info("Narrated [{}|{}]: {}", job.priority, job.trigger, full_text)
+                # Trigger a follow-up burst on exciting scenes in dynamic/organic modes
+                mode = self.settings.runtime.pacing_mode
+                if (
+                    (snapshot.scene.tension >= 0.45 or job.priority == "URGENT")
+                    and job.trigger != "manual_test"
+                    and mode in ("dynamic", "organic")
+                    and self._burst_remaining == 0
+                ):
+                    self._burst_remaining = 2 if mode == "dynamic" else 1
+                logger.info("Narrated [{}|{}|{}]: {}", job.priority, job.trigger, beat.style, full_text)
 
         except TimeoutError:
             logger.warning("Job #{} timed out waiting for LLM/TTS; aborting cleanly.", job.job_id)
@@ -567,7 +676,8 @@ class SyncEngine:
             if self._active_job is job:
                 self._active_job = None
                 self.bridge_state = "IDLE" if self.game_state == GameLifecycleState.ACTIVE else "PAUSED"
-                self._schedule_next_target(from_active_ms=self.last_game_active_ms, initial=False)
+                was_extended = self.prompt_builder.last_beat.style == "extended"
+                self._schedule_next_target(from_active_ms=self.last_game_active_ms, initial=False, after_extended=was_extended)
                 await self.push_bridge_status()
 
     def _is_stale(self, job: ActiveJob, snapshot: SnapshotPayload) -> bool:

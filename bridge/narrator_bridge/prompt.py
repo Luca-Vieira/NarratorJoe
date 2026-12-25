@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import random
+from dataclasses import dataclass
 
 from .config import RuntimeConfig
 from .memory import NarrativeMemory
@@ -17,7 +19,7 @@ TONE_PRESETS: dict[str, str] = {
     ),
     "epic": (
         "Você é o bardo de uma saga épica grandiosa. Trate cada batalha, caverna escura e minério "
-        "raro como um capítulo lendário, mas sempre curto e impactante."
+        "raro como um capítulo lendário, com presença e emoção."
     ),
     "documentary": (
         "Você narra como um documentário de natureza (estilo David Attenborough), observando o "
@@ -25,11 +27,47 @@ TONE_PRESETS: dict[str, str] = {
     ),
     "tense": (
         "Você é um narrador de suspense e sobrevivência. Foco em perigo iminente, sombrio, "
-        "respiração presa e frases curtas de alto impacto."
+        "respiração presa e tensão palpável."
     ),
     "chill": (
         "Você é um companheiro tranquilo e bem-humorado assistindo à jogatina do sofá. "
         "Conversa leve, natural, acolhedora e descontraída."
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class BeatSpec:
+    style: str  # "quick" | "standard" | "extended"
+    instruction: str
+    max_output_tokens: int
+
+
+BEAT_SPECS: dict[str, BeatSpec] = {
+    "quick": BeatSpec(
+        style="quick",
+        instruction=(
+            "OBSERVAÇÃO RÁPIDA: faça uma reação bem curta, direta e marcante — "
+            "exatamente 1 frase enxuta (entre 6 e 14 palavras). Sem rodeios."
+        ),
+        max_output_tokens=90,
+    ),
+    "standard": BeatSpec(
+        style="standard",
+        instruction=(
+            "RITMO PADRÃO: narre em 1 a 2 frases fluidas (entre 18 e 32 palavras), "
+            "equilibrando observação da cena e estilo."
+        ),
+        max_output_tokens=170,
+    ),
+    "extended": BeatSpec(
+        style="extended",
+        instruction=(
+            "CRÔNICA EXPANDIDA: aproveite este momento mais calmo para discorrer com calma "
+            "em 3 a 4 frases ricas (entre 45 e 75 palavras). Conecte a cena atual com a "
+            "linha do tempo da jornada, os arcos em aberto, o ambiente ou as escolhas do jogador."
+        ),
+        max_output_tokens=340,
     ),
 }
 
@@ -39,10 +77,12 @@ def _short(identifier: str) -> str:
 
 
 class PromptBuilder:
-    """Builds compact, latency-aware prompts with 3-layer narrative continuity."""
+    """Builds compact, latency-aware prompts with 3-layer continuity and dynamic beat length variation."""
 
-    def __init__(self, max_memory: int = 5):
+    def __init__(self, max_memory: int = 5, rng: random.Random | None = None):
         self.narrative_memory = NarrativeMemory(max_recent_lines=max_memory, max_timeline=18)
+        self._rng = rng or random.Random()
+        self.last_beat: BeatSpec = BEAT_SPECS["standard"]
 
     @property
     def memory(self):
@@ -50,12 +90,78 @@ class PromptBuilder:
 
     def clear_memory(self) -> None:
         self.narrative_memory.clear()
+        self.last_beat = BEAT_SPECS["standard"]
 
     def observe_snapshot(self, snapshot: SnapshotPayload) -> None:
         self.narrative_memory.observe_snapshot(snapshot)
 
     def remember(self, narration: str) -> None:
         self.narrative_memory.remember_line(narration)
+
+    def choose_beat(self, snapshot: SnapshotPayload, config: RuntimeConfig | None = None) -> BeatSpec:
+        trigger = snapshot.sync.trigger
+        is_urgent = snapshot.sync.priority == "URGENT"
+        mode = config.pacing_mode if config else "organic"
+        length_pref = config.length_variation if config else "auto"
+
+        # Direct chat reply to the narrator: natural conversational pace
+        if trigger == "urgent_chat_mention":
+            choice = "quick" if self._rng.random() < 0.35 else "standard"
+            self.last_beat = BEAT_SPECS[choice]
+            return self.last_beat
+
+        # Urgent danger/death/creeper: always crisp and immediate
+        if is_urgent and trigger != "manual_test":
+            self.last_beat = BEAT_SPECS["quick"]
+            return self.last_beat
+
+        # High combat tension: never ramble, alternate quick and standard
+        if snapshot.scene.tension >= 0.55:
+            choice = "quick" if self._rng.random() < 0.65 else "standard"
+            self.last_beat = BEAT_SPECS[choice]
+            return self.last_beat
+
+        # Resolve weights (quick, standard, extended) from length_variation or pacing_mode
+        if length_pref == "short":
+            w_quick, w_std, w_ext = 0.75, 0.25, 0.0
+        elif length_pref == "medium":
+            w_quick, w_std, w_ext = 0.15, 0.75, 0.10
+        elif length_pref == "long":
+            w_quick, w_std, w_ext = 0.10, 0.35, 0.55
+        elif length_pref == "varied":
+            w_quick, w_std, w_ext = 0.42, 0.16, 0.42
+        else:
+            mode_weights = {
+                "organic": (0.30, 0.45, 0.25),
+                "minimal": (0.25, 0.35, 0.40),
+                "dynamic": (0.40, 0.20, 0.40),
+                "chatty": (0.30, 0.45, 0.25),
+                "events_only": (0.55, 0.35, 0.10),
+            }
+            w_quick, w_std, w_ext = mode_weights.get(mode, (0.30, 0.45, 0.25))
+
+        # Never repeat two extended monologues back-to-back
+        if self.last_beat.style == "extended" and w_ext > 0.0:
+            w_quick += w_ext * 0.55
+            w_std += w_ext * 0.45
+            w_ext = 0.0
+        elif self.last_beat.style == "quick" and w_ext > 0.0:
+            # Slight nudge toward longer variety after a quick quip
+            shift = min(w_quick * 0.4, 0.15)
+            w_quick -= shift
+            w_ext += shift * 0.6
+            w_std += shift * 0.4
+
+        r = self._rng.random()
+        if r < w_quick:
+            choice = "quick"
+        elif r < w_quick + w_std:
+            choice = "standard"
+        else:
+            choice = "extended"
+
+        self.last_beat = BEAT_SPECS[choice]
+        return self.last_beat
 
     def build(
         self,
@@ -69,14 +175,17 @@ class PromptBuilder:
             else TONE_PRESETS.get(config.tone, TONE_PRESETS["chronicle"])
         )
 
+        beat = self.choose_beat(snapshot, config=config)
         is_urgent = snapshot.sync.priority == "URGENT"
-        max_sentences = 1 if is_urgent else 2
-        target_words = 18 if is_urgent else 34
+        is_chat_mention = snapshot.sync.trigger == "urgent_chat_mention"
+        has_chat = is_chat_mention or any(
+            ep.get("type") == "chat" for ep in snapshot.episodes
+        ) or any(m.event in ("chat_addressed_narrator", "player_chat") for m in snapshot.key_moments)
 
         if is_urgent and expected_delay_s < 1.8:
             tense_rule = (
                 f"Latência muito baixa (~{expected_delay_s:.1f}s): reaja no PRESENTE imediato, "
-                "curto e urgente, como quem avisa ao vivo."
+                "como quem observa ou responde ao vivo."
             )
         elif expected_delay_s < 2.2:
             tense_rule = (
@@ -90,17 +199,32 @@ class PromptBuilder:
                 "já podem ter acontecido."
             )
 
+        chat_rule = ""
+        if is_chat_mention:
+            chat_rule = (
+                "- INTERAÇÃO NO CHAT (PRIORIDADE): o jogador falou diretamente com você (Joe/narrador) no chat agora! "
+                "Responda diretamente ao que ele disse, mantendo seu tom e relacionando com a cena atual.\n"
+            )
+        elif has_chat:
+            chat_rule = (
+                "- CHAT DO JOGO: há mensagem recente de jogador no chat (`episodios` -> `chat`). "
+                "Você pode reagir, comentar ou responder naturalmente ao que foi dito.\n"
+            )
+
         lang_label = "Português do Brasil (PT-BR)" if config.language.lower().startswith("pt") else config.language
 
         system_prompt = (
             f"{tone_desc}\n\n"
             "REGRAS OBRIGATÓRIAS:\n"
             f"- Idioma: escreva EXCLUSIVAMENTE em {lang_label}.\n"
-            f"- Tamanho: no máximo {max_sentences} frase(s) curta(s) (cerca de {target_words} palavras no máximo). "
-            "O texto será lido em voz alta por TTS.\n"
+            f"- Formato / Extensão desta fala: {beat.instruction} O texto será lido em voz alta por TTS.\n"
             f"- Tempo verbal & sincronia: {tense_rule}\n"
+            f"{chat_rule}"
             "- Linearidade: conecte naturalmente a cena atual com a linha do tempo da jornada e os arcos em aberto, "
             "sem repetir o que já foi dito nas últimas falas.\n"
+            "- Forma de tratamento: fale preferencialmente direto com o jogador usando 'você' (ou sujeito oculto / "
+            "termos naturais como 'nosso aventureiro'). EVITE repetir o username do jogador em toda fala — use o nome "
+            "só raramente (ex.: em marcos grandes ou quase nunca).\n"
             "- NUNCA use markdown, asteriscos, emojis, aspas de roteiro, listas ou nomes técnicos com 'minecraft:'.\n"
             "- NUNCA cite números brutos de JSON (como 'tension 0.88' ou 'age_ms 300'); traduza em narrativa natural.\n"
             "- Se houver ameaça atrás/ao lado do jogador (bearing), conquista recém-desbloqueada ou retorno para casa, "

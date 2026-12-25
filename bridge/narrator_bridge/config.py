@@ -26,6 +26,9 @@ class RuntimeConfig(BaseModel):
     custom_tone: str = ""
     language: str = "pt-br"
     subtitles_enabled: bool = True
+    pacing_mode: Literal["organic", "minimal", "dynamic", "chatty", "events_only"] = "organic"
+    length_variation: Literal["auto", "short", "medium", "long", "varied"] = "auto"
+    smart_silence: bool = True
     spacing_s: float = Field(default=15.0, ge=2.0, le=300.0)
     variance_s: float = Field(default=5.0, ge=0.0, le=120.0)
     resume_pause_max_s: float = Field(default=15.0, ge=0.0, le=120.0)

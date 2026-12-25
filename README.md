@@ -1,4 +1,4 @@
-# 🎙️ NarratorJoe v2.1
+# 🎙️ NarratorJoe v2.3
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.4-brightgreen.svg)](https://www.minecraft.net/)
 [![Fabric](https://img.shields.io/badge/Fabric%20Loader-%E2%89%A50.20.1-blue.svg)](https://fabricmc.net/)
@@ -19,6 +19,7 @@ O **NarratorJoe** observa continuamente o que acontece ao seu redor no Minecraft
   - Comunicação bidirecional via **WebSocket local (`127.0.0.1:8765`)**.
   - **Relógio de jogo ativo (`ActiveClock`):** congela ao apertar `ESC`, pausando o áudio instantaneamente e evitando janelas fantasmas.
   - **Streaming frase-a-frase** (LLM → TTS → Áudio), prefetch preditivo por latência medida (EMA), filas `NORMAL`/`URGENT` com cancelamento e validação anti-obsolescência (TTL).
+- **Modos de Ritmo, Silêncios & Chat Interativo:** escolha entre 5 modos (`/narrator mode organic|minimal|dynamic|chatty|events_only`) que combinam silêncios naturais de minutos na rotina, rajadas em momentos agitados e variação entre observações rápidas (6–14 palavras) e crônicas mais longas (45–75 palavras) — além de responder diretamente quando você menciona `"Joe"` ou `"narrador"` no chat!
 - **Memória Narrativa em 3 Camadas:** combina últimas 5 falas literais, linha do tempo dos marcos da sessão e arcos em aberto (*open threads*) para manter linearidade na história.
 - **TTS Local ou em Nuvem:** suporta **Kokoro-ONNX** (PT-BR natural na CPU), **Piper TTS** (ultra-leve), **Gemini TTS**, **OpenAI TTS**, **ElevenLabs** ou modo somente legendas (`off`).
 - **Auto-start Integrado:** o mod inicia o Bridge Python automaticamente em segundo plano ao abrir o Minecraft e encerra o processo de forma limpa ao sair do jogo.
@@ -112,7 +113,7 @@ cd mod
 ./gradlew build
 ```
 
-Copie o arquivo compilado **`mod/build/libs/narratorjoe-2.1.0.jar`** *(não use o `-sources.jar`)* para a sua pasta `.minecraft/mods` (junto com o Fabric API para 26.4).
+Copie o arquivo compilado **`mod/build/libs/narratorjoe-2.3.0.jar`** *(não use o `-sources.jar`)* para a sua pasta `.minecraft/mods` (junto com o Fabric API para 26.4).
 
 ### Passo 5 — Abrir o Minecraft e configurar pelo chat
 
@@ -143,6 +144,9 @@ Todas as opções abaixo são aplicadas em tempo real e salvas automaticamente:
 | `/narrator test` | Dispara uma narração imediata com a cena atual para testar IA + voz + legendas. |
 | `/narrator pause` / `resume` | Pausa ou retoma a narração manualmente. |
 | `/narrator tone <preset\|custom ...>` | Muda o estilo do narrador: `chronicle`, `ironic`, `epic`, `documentary`, `tense`, `chill` ou `custom <descrição livre>`. |
+| `/narrator mode <modo>` | Seleciona o modo de ritmo e silêncio: `organic` (padrão), `minimal` (silêncios de 2–5 min), `dynamic` (silêncios + rajadas intensas), `chatty` (falante) ou `events_only` (só eventos marcantes). |
+| `/narrator length <perfil>` | Controla a variação de tamanho das falas: `auto`, `short`, `medium`, `long` ou `varied`. |
+| `/narrator silence <on\|off>` | Liga ou desliga o silêncio inteligente quando não há novidades relevantes. |
 | `/narrator subtitles <on\|off>` | Liga ou desliga as legendas sincronizadas no HUD. |
 | `/narrator spacing <segundos>` | Define o espaçamento base (em tempo de jogo ativo) entre o fim de uma fala e a próxima. |
 | `/narrator variance <segundos>` | Define a variação aleatória (`±N`s) no espaçamento para um ritmo mais natural. |

@@ -19,7 +19,8 @@ def test_voice_resolution_falls_back_cleanly_across_providers():
     assert OpenAITTSProvider.resolve_voice("Coral") == "coral"
 
     assert ElevenLabsTTSProvider.resolve_voice_id("pm_alex") == DEFAULT_ELEVENLABS_VOICE_ID
-    assert ElevenLabsTTSProvider.resolve_voice_id("rachel") == "21m00Tcm4TlvDq8ikWAM"
+    assert ElevenLabsTTSProvider.resolve_voice_id("george") == "JBFqnCBsd6RMkjVDRZzb"
+    assert ElevenLabsTTSProvider.resolve_voice_id("sarah") == "EXAVITQu4vr4xnSDxMaL"
     assert ElevenLabsTTSProvider.resolve_voice_id("customVoiceId123") == "customVoiceId123"
 
 
@@ -55,13 +56,14 @@ async def test_openai_tts_provider_decodes_24khz_pcm(tmp_path: Path, monkeypatch
 @pytest.mark.asyncio
 async def test_elevenlabs_tts_provider_decodes_24khz_pcm(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    monkeypatch.setattr("narrator_bridge.tts.elevenlabs_tts_provider._has_soundfile_mp3", lambda: False)
     secrets = SecretsStore(tmp_path / "secrets.json")
     secrets.set_api_key("el-test-1234567890abcdef", provider="elevenlabs_tts")
 
     pcm_samples = np.zeros(2400, dtype=np.int16)
     fake_resp = MagicMock()
+    fake_resp.ok = True
     fake_resp.content = pcm_samples.tobytes()
-    fake_resp.raise_for_status = MagicMock()
 
     captured = {}
 
@@ -74,11 +76,11 @@ async def test_elevenlabs_tts_provider_decodes_24khz_pcm(tmp_path: Path, monkeyp
     monkeypatch.setattr("narrator_bridge.tts.elevenlabs_tts_provider.requests.post", fake_post)
 
     provider = ElevenLabsTTSProvider(secrets)
-    chunk = await provider.synthesize("Teste ElevenLabs", voice="rachel", speed=1.0, language="pt-br")
+    chunk = await provider.synthesize("Teste ElevenLabs", voice="sarah", speed=1.0, language="pt-br")
     assert chunk is not None
     assert chunk.sample_rate == 24000
     assert abs(chunk.duration_s - 0.1) < 1e-4
-    assert "21m00Tcm4TlvDq8ikWAM" in captured["url"]
+    assert "EXAVITQu4vr4xnSDxMaL" in captured["url"]
     assert captured["params"]["output_format"] == "pcm_24000"
 
 
