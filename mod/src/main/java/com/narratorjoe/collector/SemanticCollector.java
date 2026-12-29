@@ -5,9 +5,11 @@ import com.google.gson.JsonObject;
 import com.narratorjoe.config.ModConfig;
 import com.narratorjoe.sync.ActiveClock;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -33,6 +35,7 @@ import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.inventory.SmokerMenu;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -97,6 +100,20 @@ public final class SemanticCollector {
     private double prevHomeDist = -1.0;
     private Set<String> cachedNearbyPois = new LinkedHashSet<>();
 
+    // Net inventory change per menu visit, attributed to the station that was open
+    private static final int MENU_SETTLE_TICKS = 5; // the server returns grid/cursor items after closing
+    private String visitedStation = null;
+    private int menuSettleTicks = 0;
+
+    // Eating, riding, fishing and day/night trackers
+    private static final long CATCH_WINDOW_MS = 2500L; // a caught fish flies to the player
+    private ItemStack usingItem = ItemStack.EMPTY;
+    private int usingItemTicksLeft = 0;
+    private boolean wasPassenger = false;
+    private boolean wasFishing = false;
+    private long fishingEndedMs = Long.MIN_VALUE / 2;
+    private String prevSkyPhase = null;
+
     // Inventory snapshot for client-side diffing
     private Map<String, Integer> prevInventory = new HashMap<>();
     // Tracked nearby living entity IDs to detect deaths client-side
@@ -124,6 +141,13 @@ public final class SemanticCollector {
         homeByDimension.clear();
         prevHomeDist = -1.0;
         cachedNearbyPois.clear();
+        visitedStation = null;
+        menuSettleTicks = 0;
+        usingItem = ItemStack.EMPTY;
+        wasPassenger = false;
+        wasFishing = false;
+        fishingEndedMs = Long.MIN_VALUE / 2;
+        prevSkyPhase = null;
         prevInventory.clear();
         trackedLiving.clear();
         urgentCooldownUntilMs.clear();
@@ -197,6 +221,14 @@ public final class SemanticCollector {
         if (addressed && mc.player != null && mc.level != null) {
             emitUrgentIfReady("chat_mention", 3500L, mc, nowActiveMs, urgentSink);
         }
+    }
+
+    /** Private question from `/narrator ask`: reaches the narrator without going through the public chat. */
+    public void askNarrator(String text, Minecraft mc, Consumer<JsonObject> urgentSink) {
+        if (mc.player == null || mc.level == null) return;
+        long nowActiveMs = clock.nowActiveMs();
+        window.recordChatMessage(mc.player.getName().getString(), text, true, nowActiveMs);
+        emitUrgentIfReady("chat_mention", 0L, mc, nowActiveMs, urgentSink);
     }
 
     /**
@@ -309,15 +341,9 @@ public final class SemanticCollector {
             prevHealth = hp;
         }
 
-        // 8. Inventory diffing (every 10 ticks = 2Hz, also detects villager trades!)
-        if (tickCounter % 10 == 0) {
-            Map<String, Integer> currentInv = snapshotInventory(player);
-            List<String> newlyGained = diffInventory(prevInventory, currentInv, nowActiveMs);
-            if (!newlyGained.isEmpty() && "villager_trade".equals(activeStationName)) {
-                window.recordVillagerTrade(nowActiveMs, "trocou por " + String.join(", ", newlyGained.subList(0, Math.min(2, newlyGained.size()))));
-            }
-            prevInventory = currentInv;
-        }
+        // 8. Inventory changes and everyday actions
+        trackInventory(mc, player, nowActiveMs);
+        trackPlayerActions(player, level, nowActiveMs);
 
         // 9. Periodic lightweight LIVE_PULSE for Bridge staleness/TTL checks
         long nowWall = System.currentTimeMillis();
@@ -367,6 +393,76 @@ public final class SemanticCollector {
 
         window.reset(nowActiveMs, player.getHealth(), player.getFoodData().getFoodLevel());
         return root;
+    }
+
+    /**
+     * Diffs the inventory twice per second during play. While a menu is open nothing is diffed: dragging
+     * a stack with the cursor would look like losing and then gaining those items. The net change is
+     * computed once, shortly after the menu closes.
+     */
+    private void trackInventory(Minecraft mc, LocalPlayer player, long nowActiveMs) {
+        if (mc.gui.screen() instanceof AbstractContainerScreen<?>) {
+            visitedStation = activeStationName != null ? activeStationName : "inventory";
+            menuSettleTicks = MENU_SETTLE_TICKS;
+            return;
+        }
+        if (menuSettleTicks > 0) {
+            menuSettleTicks--;
+            return;
+        }
+        if (visitedStation == null && tickCounter % 10 != 0) return;
+
+        Map<String, Integer> current = snapshotInventory(player);
+        List<String> gained = new ArrayList<>();
+        List<String> lost = new ArrayList<>();
+        diffInventory(prevInventory, current, gained, lost, nowActiveMs);
+        prevInventory = current;
+
+        if (visitedStation != null) {
+            window.recordStationResult(visitedStation, gained, lost, nowActiveMs);
+            visitedStation = null;
+        } else if (!gained.isEmpty() && nowActiveMs - fishingEndedMs <= CATCH_WINDOW_MS) {
+            window.recordFishCaught(gained.getFirst(), nowActiveMs);
+            fishingEndedMs = Long.MIN_VALUE / 2;
+        }
+    }
+
+    private void trackPlayerActions(LocalPlayer player, ClientLevel level, long nowActiveMs) {
+        // Eating/drinking: the use ends by itself only when the item was fully consumed
+        if (player.isUsingItem()) {
+            usingItem = player.getUseItem().copy();
+            usingItemTicksLeft = player.getUseItemRemainingTicks();
+        } else if (!usingItem.isEmpty()) {
+            if (usingItemTicksLeft <= 1 && usingItem.has(DataComponents.CONSUMABLE)) {
+                window.recordConsumed(itemId(usingItem), nowActiveMs);
+            }
+            usingItem = ItemStack.EMPTY;
+        }
+
+        boolean passenger = player.isPassenger();
+        if (passenger && !wasPassenger && player.getVehicle() != null) {
+            window.recordMounted(entityId(player.getVehicle()), nowActiveMs);
+        }
+        wasPassenger = passenger;
+
+        boolean fishing = player.fishing != null;
+        if (wasFishing && !fishing) fishingEndedMs = nowActiveMs;
+        wasFishing = fishing;
+
+        // Dawn and dusk only matter to someone who can see the sky
+        if (tickCounter % 20 == 0) {
+            String phase = classifyTimeOfDay(level.getOverworldClockTime() % 24000L);
+            boolean changed = prevSkyPhase != null && !prevSkyPhase.equals(phase);
+            prevSkyPhase = phase;
+            if (changed && level.canSeeSky(player.blockPosition()) && level.dimension() == Level.OVERWORLD) {
+                switch (phase) {
+                    case "dawn" -> window.recordSkyChange("o sol nasceu", nowActiveMs);
+                    case "dusk" -> window.recordSkyChange("o sol está se pondo", nowActiveMs);
+                    case "night" -> window.recordSkyChange("anoiteceu", nowActiveMs);
+                    default -> { }
+                }
+            }
+        }
     }
 
     private void trackActiveStation(LocalPlayer player, long nowActiveMs) {
@@ -457,9 +553,10 @@ public final class SemanticCollector {
         Consumer<JsonObject> urgentSnapshotSink
     ) {
         long until = urgentCooldownUntilMs.getOrDefault(key, 0L);
-        if (nowActiveMs < until) return;
+        if (cooldownMs > 0 && nowActiveMs < until) return;
         urgentCooldownUntilMs.put(key, nowActiveMs + cooldownMs);
-        JsonObject snapshot = cutSnapshot(mc, "urgent_" + key, "URGENT", 4500L);
+        JsonObject snapshot = cutSnapshot(mc, "urgent_" + key, "URGENT",
+            key.equals("chat_mention") ? 15_000L : 4500L); // a late answer still beats ignoring the player
         if (snapshot != null) {
             urgentSnapshotSink.accept(snapshot);
         }
@@ -825,21 +922,18 @@ public final class SemanticCollector {
         return counts;
     }
 
-    private List<String> diffInventory(Map<String, Integer> prev, Map<String, Integer> curr, long nowActiveMs) {
-        List<String> gainedIds = new ArrayList<>();
+    private void diffInventory(
+        Map<String, Integer> prev, Map<String, Integer> curr, List<String> gained, List<String> lost, long nowActiveMs
+    ) {
         Set<String> allKeys = new HashSet<>(prev.keySet());
         allKeys.addAll(curr.keySet());
         for (String key : allKeys) {
             int delta = curr.getOrDefault(key, 0) - prev.getOrDefault(key, 0);
-            if (delta != 0) {
-                window.recordItemDelta(key, delta, nowActiveMs);
-                if (delta > 0) {
-                    int idx = key.indexOf(':');
-                    gainedIds.add(idx >= 0 ? key.substring(idx + 1) : key);
-                }
-            }
+            if (delta == 0) continue;
+            window.recordItemDelta(key, delta, nowActiveMs);
+            String label = Math.abs(delta) + "x " + key.substring(key.indexOf(':') + 1);
+            (delta > 0 ? gained : lost).add(label);
         }
-        return gainedIds;
     }
 
     private static String currentBiomeId(ClientLevel level, BlockPos pos) {

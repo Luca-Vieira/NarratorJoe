@@ -10,7 +10,12 @@ from loguru import logger
 
 from .base import AudioChunk, TTSProvider
 
-DEFAULT_PT_BR_VOICES = {"pm_alex", "pf_dora", "pm_santa"}
+# language prefix -> (espeak language, default voice, valid voice prefixes)
+_LANGUAGES: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "pt": ("pt-br", "pm_alex", ("pm_", "pf_")),
+    "es": ("es", "em_alex", ("em_", "ef_")),
+    "en": ("en-us", "am_michael", ("am_", "af_", "bm_", "bf_")),
+}
 
 
 class KokoroOnnxProvider(TTSProvider):
@@ -37,6 +42,9 @@ class KokoroOnnxProvider(TTSProvider):
         model_path = next((p for p in candidates if p.exists()), None)
         voices_path = self.models_dir / "voices-v1.0.bin"
         return model_path, voices_path if voices_path.exists() else None
+
+    def is_installed(self) -> bool:
+        return all(self._find_model_files())
 
     def _ensure_loaded(self):
         if self._kokoro is not None:
@@ -88,16 +96,20 @@ class KokoroOnnxProvider(TTSProvider):
                 )
             return None
 
+    @staticmethod
+    def resolve_voice(voice: str, language: str, available: set[str]) -> tuple[str, str]:
+        """Falls back to the language's default when the voice belongs to another engine or language."""
+        lang, default, prefixes = _LANGUAGES.get(language.lower()[:2], _LANGUAGES["en"])
+        if voice in available and voice.startswith(prefixes):
+            return lang, voice
+        return lang, default
+
     def _synth_sync(self, text: str, voice: str, speed: float, language: str) -> AudioChunk | None:
         kokoro = self._ensure_loaded()
         if kokoro is None:
             return None
 
-        lang = "pt-br" if language.lower().startswith("pt") else "en-us"
-        selected_voice = voice if voice else ("pm_alex" if lang == "pt-br" else "af_heart")
-        if lang == "pt-br" and selected_voice not in DEFAULT_PT_BR_VOICES and not selected_voice.startswith(("pf_", "pm_")):
-            selected_voice = "pm_alex"
-
+        lang, selected_voice = self.resolve_voice(voice, language, set(kokoro.get_voices()))
         samples, sr = kokoro.create(text, voice=selected_voice, speed=speed, lang=lang)
         arr = np.asarray(samples, dtype=np.float32)
         if arr.ndim > 1:

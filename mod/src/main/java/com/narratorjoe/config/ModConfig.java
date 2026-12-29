@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Persistent client-side configuration for NarratorJoe v2.
@@ -33,6 +34,24 @@ public final class ModConfig {
         "auto", "short", "medium", "long", "varied"
     );
 
+    public static final List<String> LANGUAGES = List.of("pt-br", "en-us", "es");
+    public static final List<String> LLM_PROVIDERS = List.of("gemini", "openai");
+    public static final List<String> TTS_ENGINES = List.of("kokoro", "piper", "gemini", "openai", "elevenlabs", "off");
+    public static final List<String> CLOUD_TTS_ENGINES = List.of("gemini", "openai", "elevenlabs");
+    public static final List<String> GEMINI_MODELS = List.of(
+        "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest",
+        "gemma-4-31b-it", "gemma-3-27b-it", "gemma-3-12b-it", "gemma-3-4b-it"
+    );
+    /** Voices offered per engine; ElevenLabs also accepts any voice_id. The first one is the default. */
+    public static final Map<String, List<String>> VOICES = Map.of(
+        "kokoro", List.of("pm_alex", "pf_dora", "pm_santa", "am_michael", "af_heart", "em_alex", "ef_dora"),
+        "piper", List.of("pt_BR-faber-medium"),
+        "gemini", List.of("Charon", "Fenrir", "Puck", "Kore", "Aoede"),
+        "openai", List.of("onyx", "ash", "echo", "coral", "verse", "alloy"),
+        "elevenlabs", List.of("george", "brian", "daniel", "sarah", "lily"),
+        "off", List.of()
+    );
+
     public String bridgeUrl = "ws://127.0.0.1:8765/ws";
     public boolean autoStartBridge = true;
     public String bridgeDirectory = ""; // Empty = auto-detects via gameDir / user.home
@@ -48,6 +67,10 @@ public final class ModConfig {
     public double resumePauseMaxSeconds = 15.0;
     public String llmProvider = "gemini";
     public String llmModel = "gemini-3.5-flash-lite";
+    public String llmBaseUrl = ""; // Only for the OpenAI-compatible provider; empty = api.openai.com
+    public String playerNickname = "";
+    public boolean persistentMemory = true;
+    public boolean narrationInChat = false;
     public String ttsEngine = "kokoro";
     public String ttsModel = "";
     public String ttsVoice = "pm_alex";
@@ -106,7 +129,10 @@ public final class ModConfig {
         if (pacingMode == null || !PACING_MODES.contains(pacingMode)) pacingMode = "organic";
         if (lengthVariation == null || !LENGTH_VARIATIONS.contains(lengthVariation)) lengthVariation = "auto";
         if (llmProvider == null || llmProvider.isBlank()) llmProvider = "gemini";
-        if (llmModel == null || llmModel.isBlank()) llmModel = "gemini-3.5-flash-lite";
+        if (llmModel == null) llmModel = "";
+        if (llmModel.isBlank() && llmProvider.equals("gemini")) llmModel = GEMINI_MODELS.getFirst();
+        if (llmBaseUrl == null) llmBaseUrl = "";
+        if (playerNickname == null) playerNickname = "";
         if (ttsEngine == null || ttsEngine.isBlank()) ttsEngine = "kokoro";
         if (ttsModel == null) ttsModel = "";
         if (ttsVoice == null || ttsVoice.isBlank()) ttsVoice = "pm_alex";
@@ -134,6 +160,9 @@ public final class ModConfig {
         obj.addProperty("resume_pause_max_s", resumePauseMaxSeconds);
         obj.addProperty("llm_provider", llmProvider);
         obj.addProperty("llm_model", llmModel);
+        obj.addProperty("llm_base_url", llmBaseUrl);
+        obj.addProperty("player_nickname", playerNickname);
+        obj.addProperty("persistent_memory", persistentMemory);
         obj.addProperty("tts_engine", ttsEngine);
         obj.addProperty("tts_model", ttsModel);
         obj.addProperty("tts_voice", ttsVoice);

@@ -63,14 +63,22 @@ class NarratorBridgeServer:
                 except json.JSONDecodeError as exc:
                     logger.warning("Invalid JSON from mod: {}", exc)
                     continue
-                await self.engine.handle_envelope(data)
+                try:
+                    await self.engine.handle_envelope(data)
+                except Exception as exc:
+                    # A single bad message must not drop the connection (the mod would loop reconnecting)
+                    kind = data.get("type") if isinstance(data, dict) else type(data).__name__
+                    logger.error("Failed to handle {} from mod: {}: {}", kind, type(exc).__name__, exc)
         except websockets.ConnectionClosed:
             logger.info("Minecraft mod disconnected.")
         finally:
             async with self._ws_lock:
-                if self._active_ws is websocket:
+                was_active = self._active_ws is websocket
+                if was_active:
                     self._active_ws = None
-            await self.engine._cancel_active_job(reason="mod_disconnected")
+            # A replaced connection closing late must not cancel the new connection's narration
+            if was_active:
+                await self.engine.on_mod_disconnected()
 
     async def run_forever(self) -> None:
         lower_windows_process_priority()
@@ -82,7 +90,9 @@ class NarratorBridgeServer:
         logger.info("NarratorJoe v2 Bridge listening on ws://{}:{}/ws", host, port)
         logger.info("Local models directory: {}", self.settings.models_dir.resolve())
         try:
-            async with websockets.serve(self._handle_connection, host, port):
+            # Browsers always send an Origin header and the mod never does: refusing it stops any
+            # website the player visits from driving the bridge or reaching the stored API keys.
+            async with websockets.serve(self._handle_connection, host, port, origins=[None]):
                 await asyncio.Future()  # run until cancelled
         finally:
             await self.engine.stop()

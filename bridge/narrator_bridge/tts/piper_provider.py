@@ -23,10 +23,11 @@ class PiperOnnxProvider(TTSProvider):
         self._warned = False
 
     def _resolve_model(self, voice: str) -> Path | None:
-        name = voice if voice.endswith(".onnx") else f"{voice}.onnx"
-        direct = self.models_dir / name
-        if direct.exists():
-            return direct
+        if voice:
+            name = voice if voice.endswith(".onnx") else f"{voice}.onnx"
+            direct = self.models_dir / name
+            if direct.exists() and "kokoro" not in name.lower():
+                return direct
         fallback = self.models_dir / "pt_BR-faber-medium.onnx"
         if fallback.exists():
             return fallback
@@ -35,6 +36,9 @@ class PiperOnnxProvider(TTSProvider):
             None,
         )
         return any_piper
+
+    def is_installed(self) -> bool:
+        return self._resolve_model("") is not None
 
     def _ensure_loaded(self, voice: str):
         model_path = self._resolve_model(voice)
@@ -52,7 +56,10 @@ class PiperOnnxProvider(TTSProvider):
             return self._voice
 
         try:
-            from piper import PiperVoice
+            try:
+                from piper_tts import PiperVoice
+            except ImportError:  # piper-tts < 1.9
+                from piper import PiperVoice
 
             self._voice = PiperVoice.load(str(model_path))
             self._loaded_voice_name = model_path.name
@@ -72,15 +79,23 @@ class PiperOnnxProvider(TTSProvider):
         if piper_voice is None:
             return None
 
-        pcm_parts: list[bytes] = []
-        sample_rate = getattr(getattr(piper_voice, "config", None), "sample_rate", 22050)
-        for audio_bytes in piper_voice.synthesize_stream_raw(text):
-            pcm_parts.append(audio_bytes)
-        if not pcm_parts:
+        try:
+            from piper_tts import SynthesisConfig
+        except ImportError:  # piper-tts < 1.9
+            from piper import SynthesisConfig
+
+        # Piper stretches time, so a higher speed means a smaller length scale
+        length_scale = piper_voice.config.length_scale / max(0.1, speed)
+        chunks = list(piper_voice.synthesize(text, SynthesisConfig(length_scale=length_scale)))
+        if not chunks:
             return None
-        raw = b"".join(pcm_parts)
+        raw = b"".join(c.audio_int16_bytes for c in chunks)
         samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-        return AudioChunk(samples=samples, sample_rate=int(sample_rate), text=text)
+        return AudioChunk(samples=samples, sample_rate=int(chunks[0].sample_rate), text=text)
+
+    async def warmup(self) -> None:
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(self._executor, self._ensure_loaded, "")
 
     async def synthesize(
         self,

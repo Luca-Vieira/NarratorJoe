@@ -149,14 +149,16 @@ class StreamingAudioPlayer:
             total_samples = sum(len(buf) for buf in self._queue)
             return total_samples / float(self._sample_rate)
 
-    async def wait_until_drained(self, cancel_event: asyncio.Event | None = None) -> None:
-        """Awaits until all queued audio finishes playing (pausing cleanly while paused)."""
+    async def wait_until_drained(
+        self, cancel_event: asyncio.Event | None = None, remaining_s: float = 0.01
+    ) -> None:
+        """Awaits until at most `remaining_s` of queued audio is left (holding while paused)."""
         while True:
             if cancel_event is not None and cancel_event.is_set():
                 self.abort()
                 return
             rem = self.remaining_seconds()
-            if rem <= 0.01:
+            if rem <= remaining_s:
                 return
             if self.headless:
                 with self._lock:
@@ -171,7 +173,7 @@ class StreamingAudioPlayer:
                             self._queue[0] = head[step:]
                 await asyncio.sleep(0.05)
             else:
-                await asyncio.sleep(min(0.05, rem))
+                await asyncio.sleep(min(0.05, max(0.005, rem - remaining_s)))
 
     def close(self) -> None:
         self.abort()

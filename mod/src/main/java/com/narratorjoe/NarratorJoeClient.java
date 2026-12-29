@@ -2,8 +2,10 @@ package com.narratorjoe;
 
 import com.google.gson.JsonObject;
 import com.narratorjoe.collector.SemanticCollector;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.narratorjoe.command.NarratorCommands;
 import com.narratorjoe.config.ModConfig;
+import com.narratorjoe.gui.NarratorConfigScreen;
 import com.narratorjoe.hud.SubtitleHudOverlay;
 import com.narratorjoe.sync.ActiveClock;
 import com.narratorjoe.sync.BridgeClient;
@@ -13,17 +15,26 @@ import com.narratorjoe.sync.GameLifecycleState;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,6 +48,8 @@ public final class NarratorJoeClient implements ClientModInitializer {
     public static final String MOD_ID = "narratorjoe";
     private static final Logger LOG = LoggerFactory.getLogger("NarratorJoe");
 
+    private static NarratorJoeClient instance;
+
     private ModConfig config;
     private ActiveClock clock;
     private BridgeProcessManager processManager;
@@ -48,6 +61,20 @@ public final class NarratorJoeClient implements ClientModInitializer {
     private volatile GameLifecycleState lifecycleState = GameLifecycleState.IN_MENU;
     private volatile boolean userPaused = false;
     private volatile boolean inWorld = false;
+    private volatile String worldId = "";
+    private volatile Notice lastNotice = null;
+
+    /** Latest message from the bridge, kept so the config screen can show it even outside a world. */
+    public record Notice(String message, boolean ok, long atMs) {}
+
+    private static final int MAX_BRIDGE_REVIVALS = 3;
+    private static final int BRIDGE_CHECK_TICKS = 20 * 15;
+    private KeyMapping openConfigKey;
+    private KeyMapping togglePauseKey;
+    private boolean openConfigRequested = false;
+    private int bridgeCheckTicks = 0;
+    private int bridgeRevivals = 0;
+    private boolean bridgeProblemShown = false;
 
     // Client-side mining tracker (tracks last attacked block so we detect when it turns to air)
     private BlockPos miningPos = null;
@@ -55,6 +82,7 @@ public final class NarratorJoeClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        instance = this;
         this.config = ModConfig.load();
         this.clock = new ActiveClock();
         this.processManager = new BridgeProcessManager(config);
@@ -64,20 +92,39 @@ public final class NarratorJoeClient implements ClientModInitializer {
 
         this.hudOverlay.register();
         NarratorCommands.register(this);
+        registerKeyMappings();
         registerEvents();
 
         if (config.autoStartBridge) {
-            CompletableFuture.runAsync(this.processManager::startIfNeeded);
+            startBridgeAsync();
         }
         this.bridge.start();
         LOG.info("NarratorJoe v2 initialized (client-side, bridge={}, autoStart={})",
             config.bridgeUrl, config.autoStartBridge);
     }
 
+    private void registerKeyMappings() {
+        var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
+        openConfigKey = KeyMappingHelper.registerKeyMapping(
+            new KeyMapping("key.narratorjoe.config", InputConstants.KEY_J, category));
+        togglePauseKey = KeyMappingHelper.registerKeyMapping(
+            new KeyMapping("key.narratorjoe.toggle_pause", InputConstants.UNKNOWN.getValue(), category));
+    }
+
     private void registerEvents() {
+        ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
+            if (screen instanceof PauseScreen pause && pause.showsPauseMenu()) {
+                Screens.getWidgets(screen).add(
+                    Button.builder(Component.literal("NarratorJoe"), b -> openConfigScreen())
+                        .bounds(6, 6, 90, 20).build());
+            }
+        });
+
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             this.sessionId = UUID.randomUUID().toString();
             this.inWorld = true;
+            this.worldId = currentWorldId(client);
+            this.bridgeProblemShown = false;
             this.clock.reset();
             this.collector.resetSession();
             this.hudOverlay.clear();
@@ -89,6 +136,7 @@ public final class NarratorJoeClient implements ClientModInitializer {
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             this.inWorld = false;
+            this.worldId = "";
             this.miningPos = null;
             this.miningState = null;
             this.hudOverlay.clear();
@@ -152,7 +200,73 @@ public final class NarratorJoeClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
     }
 
+    /** Stable identity of the current world or server, so the narrator remembers each journey separately. */
+    private static String currentWorldId(Minecraft mc) {
+        var local = mc.getSingleplayerServer();
+        if (local != null) {
+            return "sp:" + local.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
+        }
+        var server = mc.getCurrentServer();
+        return server != null ? "mp:" + server.ip : "";
+    }
+
+    private void handleInput(Minecraft mc) {
+        // Opened on the next tick because the chat screen closes itself right after running a command
+        boolean open = openConfigRequested;
+        openConfigRequested = false;
+        while (openConfigKey.consumeClick()) open = true;
+        if (open) openConfigScreen();
+
+        while (togglePauseKey.consumeClick()) {
+            setUserPaused(!userPaused);
+            if (mc.player != null) {
+                mc.player.sendOverlayMessage(Component.translatable(
+                    userPaused ? "narratorjoe.overlay.paused" : "narratorjoe.overlay.resumed"));
+            }
+        }
+    }
+
+    /** Brings a crashed bridge back a few times, then explains the problem once instead of failing silently. */
+    private void superviseBridge(Minecraft mc) {
+        if (++bridgeCheckTicks < BRIDGE_CHECK_TICKS) return;
+        bridgeCheckTicks = 0;
+        if (bridge.isConnected() || processManager.isManagedProcessAlive()) return;
+
+        if (config.autoStartBridge && !processManager.isStoppedByUser() && bridgeRevivals < MAX_BRIDGE_REVIVALS) {
+            bridgeRevivals++;
+            startBridgeAsync();
+        } else if (!bridgeProblemShown && inWorld && !processManager.isStoppedByUser()) {
+            bridgeProblemShown = true;
+            showChatNotice(mc, processManager.getLastStatus().isEmpty()
+                ? "O Bridge está desligado. Ligue em /narrator config, aba Sistema."
+                : processManager.getLastStatus(), ChatFormatting.RED);
+        }
+    }
+
+    public CompletableFuture<String> startBridgeAsync() {
+        return CompletableFuture.supplyAsync(processManager::startIfNeeded);
+    }
+
+    public CompletableFuture<String> restartBridgeAsync() {
+        return CompletableFuture.supplyAsync(processManager::restart);
+    }
+
+    public CompletableFuture<Boolean> stopBridgeAsync() {
+        return CompletableFuture.supplyAsync(processManager::stop);
+    }
+
+    public void requestConfigScreen() {
+        openConfigRequested = true;
+    }
+
+    private void openConfigScreen() {
+        Minecraft mc = Minecraft.getInstance();
+        mc.gui.setScreen(new NarratorConfigScreen(mc.gui.screen(), this));
+    }
+
     private void onClientTick(Minecraft mc) {
+        handleInput(mc);
+        superviseBridge(mc);
         GameLifecycleState nextState = detectLifecycleState(mc);
         if (nextState != this.lifecycleState) {
             transitionState(nextState);
@@ -205,16 +319,49 @@ public final class NarratorJoeClient implements ClientModInitializer {
     }
 
     private void onBridgeConnected() {
+        bridgeRevivals = 0;
         sendHello();
     }
 
     private void sendHello() {
         JsonObject payload = new JsonObject();
-        payload.addProperty("mod_version", "2.3.0");
-        payload.addProperty("minecraft_version", "26.4");
+        payload.addProperty("mod_version", modVersion());
+        payload.addProperty("world_id", worldId);
         payload.addProperty("game_state", lifecycleState.name());
         payload.add("config", config.toBridgeConfigJson());
         sendEnvelope(BridgeProtocol.MSG_HELLO, payload);
+    }
+
+    public static NarratorJoeClient getInstance() { return instance; }
+
+    public static String modVersion() {
+        return FabricLoader.getInstance().getModContainer(MOD_ID)
+            .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
+    }
+
+    public void sendSay(String text) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("text", text);
+        sendEnvelope(BridgeProtocol.MSG_SAY, payload);
+    }
+
+    public void askNarrator(String text) {
+        collector.askNarrator(text, Minecraft.getInstance(),
+            urgentPayload -> sendEnvelope(BridgeProtocol.MSG_SNAPSHOT, urgentPayload));
+    }
+
+    public void startVoiceDownload(String engine) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("engine", engine);
+        sendEnvelope(BridgeProtocol.MSG_MODEL_DOWNLOAD, payload);
+    }
+
+    public void cancelVoiceDownload() {
+        sendEnvelope(BridgeProtocol.MSG_MODEL_DOWNLOAD_CANCEL, new JsonObject());
+    }
+
+    public void clearNarrativeMemory() {
+        sendEnvelope(BridgeProtocol.MSG_MEMORY_CLEAR, new JsonObject());
     }
 
     public void syncConfigToBridge() {
@@ -311,11 +458,18 @@ public final class NarratorJoeClient implements ClientModInitializer {
                 boolean append = payload.has("append") && payload.get("append").getAsBoolean();
                 hudOverlay.onSpeakingChunk(text, append);
             }
-            case BridgeProtocol.MSG_SPEAKING_END -> hudOverlay.onSpeakingEnd();
+            case BridgeProtocol.MSG_SPEAKING_END -> {
+                hudOverlay.onSpeakingEnd();
+                String text = payload.has("text") ? payload.get("text").getAsString() : "";
+                if (config.narrationInChat && !text.isEmpty()) {
+                    mc.execute(() -> showChatNotice(mc, text, ChatFormatting.WHITE));
+                }
+            }
             case BridgeProtocol.MSG_API_KEY_RESULT, BridgeProtocol.MSG_NOTICE -> {
                 String notice = payload.has("message") ? payload.get("message").getAsString() : "";
                 boolean ok = !payload.has("ok") || payload.get("ok").getAsBoolean();
                 if (!notice.isEmpty()) {
+                    lastNotice = new Notice(notice, ok, System.currentTimeMillis());
                     mc.execute(() -> showChatNotice(mc, notice, ok ? ChatFormatting.GREEN : ChatFormatting.RED));
                 }
             }
@@ -334,6 +488,8 @@ public final class NarratorJoeClient implements ClientModInitializer {
         }
     }
 
+    public Notice getLastNotice() { return lastNotice; }
+    public String getActiveSubtitle() { return hudOverlay.getActiveText(); }
     public ModConfig getConfig() { return config; }
     public BridgeClient getBridge() { return bridge; }
     public BridgeProcessManager getProcessManager() { return processManager; }

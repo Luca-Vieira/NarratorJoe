@@ -18,6 +18,10 @@ public final class BridgeProtocol {
     public static final String MSG_API_KEY_CLEAR = "API_KEY_CLEAR";
     public static final String MSG_API_KEY_STATUS = "API_KEY_STATUS";
     public static final String MSG_TEST_NARRATION = "TEST_NARRATION";
+    public static final String MSG_SAY = "SAY";
+    public static final String MSG_MODEL_DOWNLOAD = "MODEL_DOWNLOAD";
+    public static final String MSG_MODEL_DOWNLOAD_CANCEL = "MODEL_DOWNLOAD_CANCEL";
+    public static final String MSG_MEMORY_CLEAR = "MEMORY_CLEAR";
 
     // Bridge -> Mod message types
     public static final String MSG_REQUEST_SNAPSHOT = "REQUEST_SNAPSHOT";

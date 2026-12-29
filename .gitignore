@@ -14,6 +14,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 .venv/
+.venv-build/
 venv/
 .pytest_cache/
 *.egg-info/
@@ -34,3 +35,9 @@ mod/out/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Reference-only third-party project (AGPL) - never commit
+/minecraft-narrator-main/
+
+# Bridge runtime data (dev runs)
+bridge/memory/

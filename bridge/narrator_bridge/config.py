@@ -7,7 +7,7 @@ from typing import Literal
 
 from dotenv import load_dotenv
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 
 def mask_api_key(key: str | None) -> str:
@@ -34,6 +34,9 @@ class RuntimeConfig(BaseModel):
     resume_pause_max_s: float = Field(default=15.0, ge=0.0, le=120.0)
     llm_provider: str = "gemini"
     llm_model: str = "gemini-3.5-flash-lite"
+    llm_base_url: str = ""  # Only for llm_provider="openai"; empty = official OpenAI endpoint
+    player_nickname: str = ""
+    persistent_memory: bool = True
     tts_engine: Literal["kokoro", "piper", "gemini", "openai", "elevenlabs", "off"] = "kokoro"
     tts_model: str = ""
     tts_voice: str = "pm_alex"
@@ -105,13 +108,14 @@ class BridgeSettings:
     """Combines environment settings, persisted RuntimeConfig, and SecretsStore."""
 
     def __init__(self, base_dir: Path | None = None):
-        load_dotenv()
         self.base_dir = base_dir or Path.cwd()
+        load_dotenv(self.base_dir / ".env")
         self.ws_host = os.getenv("NARRATOR_WS_HOST", "127.0.0.1")
         self.ws_port = int(os.getenv("NARRATOR_WS_PORT", "8765"))
         self.models_dir = Path(os.getenv("NARRATOR_MODELS_DIR", str(self.base_dir / "models")))
         self.tts_threads = max(1, min(8, int(os.getenv("NARRATOR_TTS_THREADS", "2"))))
 
+        self.memory_dir = self.base_dir / "memory"
         self.config_path = self.base_dir / "narrator_config.json"
         self.secrets = SecretsStore(self.base_dir / "secrets.json")
         self.runtime = self._load_runtime_config()
@@ -140,6 +144,14 @@ class BridgeSettings:
         for k, v in partial.items():
             if k in merged and v is not None:
                 merged[k] = v
-        updated = RuntimeConfig.model_validate(merged)
+        try:
+            updated = RuntimeConfig.model_validate(merged)
+        except ValidationError as exc:
+            # One bad field must not discard the player's other changes
+            current = self.runtime.model_dump()
+            for field in {str(err["loc"][0]) for err in exc.errors()}:
+                logger.warning("Ignoring invalid value for '{}'", field)
+                merged[field] = current[field]
+            updated = RuntimeConfig.model_validate(merged)
         self.save_runtime_config(updated)
         return updated

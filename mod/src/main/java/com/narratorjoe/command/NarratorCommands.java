@@ -9,12 +9,17 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.narratorjoe.NarratorJoeClient;
 import com.narratorjoe.config.ModConfig;
+import com.narratorjoe.sync.BridgeBundle;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Client-side `/narrator` command suite.
@@ -22,23 +27,16 @@ import java.util.List;
  * and `/narrator apikey` NEVER leaves the local machine).
  */
 public final class NarratorCommands {
-    private static final List<String> TTS_ENGINES = List.of("kokoro", "piper", "gemini", "openai", "elevenlabs", "off");
-    private static final List<String> CLOUD_TTS_PROVIDERS = List.of("gemini", "openai", "elevenlabs");
-    private static final List<String> GEMINI_MODELS = List.of(
-        "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest",
-        "gemma-4-31b-it", "gemma-3-27b-it", "gemma-3-12b-it", "gemma-3-4b-it"
-    );
+    private static final List<String> TTS_ENGINES = ModConfig.TTS_ENGINES;
+    private static final List<String> CLOUD_TTS_PROVIDERS = ModConfig.CLOUD_TTS_ENGINES;
+    private static final List<String> GEMINI_MODELS = ModConfig.GEMINI_MODELS;
     private static final List<String> TTS_MODELS = List.of(
         "default", "gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts",
         "gpt-4o-mini-tts", "tts-1", "tts-1-hd",
         "eleven_flash_v2_5", "eleven_multilingual_v2"
     );
-    private static final List<String> VOICE_SUGGESTIONS = List.of(
-        "pm_alex", "pf_dora", "pm_santa", "pt_BR-faber-medium",
-        "Charon", "Fenrir", "Puck", "Kore", "Aoede",
-        "onyx", "ash", "echo", "coral", "verse", "alloy",
-        "adam", "rachel", "josh"
-    );
+    private static final List<String> VOICE_SUGGESTIONS =
+        ModConfig.VOICES.values().stream().flatMap(List::stream).distinct().toList();
 
     private NarratorCommands() {}
 
@@ -69,6 +67,29 @@ public final class NarratorCommands {
                 showHelp(ctx.getSource());
                 return 1;
             }))
+            .then(literal("config").executes(ctx -> {
+                client.requestConfigScreen();
+                return 1;
+            }))
+            // /narrator say <text>: speaks exactly this text | /narrator ask <text>: private chat with the narrator
+            .then(literal("say")
+                .then(argument("text", StringArgumentType.greedyString()).executes(ctx -> {
+                    if (!requireBridge(ctx.getSource(), client)) return 0;
+                    client.sendSay(StringArgumentType.getString(ctx, "text"));
+                    return 1;
+                })))
+            .then(literal("ask")
+                .then(argument("text", StringArgumentType.greedyString()).executes(ctx -> {
+                    if (!requireBridge(ctx.getSource(), client)) return 0;
+                    client.askNarrator(StringArgumentType.getString(ctx, "text"));
+                    return 1;
+                })))
+            .then(literal("memory")
+                .then(literal("clear").executes(ctx -> {
+                    if (!requireBridge(ctx.getSource(), client)) return 0;
+                    client.clearNarrativeMemory();
+                    return 1;
+                })))
             .then(literal("status").executes(ctx -> {
                 showStatus(ctx.getSource(), client);
                 return 1;
@@ -84,10 +105,7 @@ public final class NarratorCommands {
                 return 1;
             }))
             .then(literal("test").executes(ctx -> {
-                if (!client.getBridge().isConnected()) {
-                    feedback(ctx.getSource(), "Bridge Python desconectado (" + client.getConfig().bridgeUrl + ").", ChatFormatting.RED);
-                    return 0;
-                }
+                if (!requireBridge(ctx.getSource(), client)) return 0;
                 client.triggerTestNarration();
                 feedback(ctx.getSource(), "Teste de narração enviado ao Bridge...", ChatFormatting.AQUA);
                 return 1;
@@ -281,7 +299,7 @@ public final class NarratorCommands {
                             return 0;
                         }
                         if (!client.getBridge().isConnected()) {
-                            feedback(ctx.getSource(), "Bridge Python offline. Inicie o Bridge para salvar a API key com segurança.", ChatFormatting.RED);
+                            feedback(ctx.getSource(), "Bridge offline. Inicie o Bridge para salvar a API key com segurança.", ChatFormatting.RED);
                             return 0;
                         }
                         client.sendApiKeyToBridge(rawKey);
@@ -400,7 +418,7 @@ public final class NarratorCommands {
                                 return 0;
                             }
                             if (!client.getBridge().isConnected()) {
-                                feedback(ctx.getSource(), "Bridge Python offline. Inicie o Bridge para salvar a chave.", ChatFormatting.RED);
+                                feedback(ctx.getSource(), "Bridge offline. Inicie o Bridge para salvar a chave.", ChatFormatting.RED);
                                 return 0;
                             }
                             client.sendProviderApiKeyToBridge(prov + "_tts", rawKey);
@@ -443,29 +461,26 @@ public final class NarratorCommands {
             .then(literal("bridge")
                 .then(literal("status").executes(ctx -> {
                     var pm = client.getProcessManager();
-                    var resolved = pm.resolveBridgeDirectory();
-                    feedback(ctx.getSource(), String.format("Auto-start: %s | Processo gerenciado: %s | Pasta: %s",
+                    feedback(ctx.getSource(), String.format("Auto-start: %s | Processo: %s | Bridge incluído no .jar: %s | Dados: %s",
                         client.getConfig().autoStartBridge ? "ON" : "OFF",
                         pm.isManagedProcessAlive() ? "RODANDO (PID " + pm.managedPid() + ")" : "INATIVO",
-                        resolved != null ? resolved.toString() : "(não encontrada)"),
+                        BridgeBundle.isEmbedded() ? "sim" : "não",
+                        BridgeBundle.dataDirectory()),
                         ChatFormatting.AQUA);
+                    if (!pm.getLastStatus().isEmpty()) feedback(ctx.getSource(), pm.getLastStatus(), ChatFormatting.GRAY);
                     return 1;
                 }))
                 .then(literal("start").executes(ctx -> {
-                    String result = client.getProcessManager().startIfNeeded();
-                    feedback(ctx.getSource(), result, ChatFormatting.GREEN);
+                    reportWhenDone(ctx.getSource(), client.startBridgeAsync());
                     return 1;
                 }))
                 .then(literal("stop").executes(ctx -> {
-                    boolean stopped = client.getProcessManager().stop();
-                    feedback(ctx.getSource(),
-                        stopped ? "Bridge gerenciado pelo mod foi encerrado." : "Nenhum processo do Bridge estava sob controle do mod.",
-                        stopped ? ChatFormatting.YELLOW : ChatFormatting.GRAY);
+                    reportWhenDone(ctx.getSource(), client.stopBridgeAsync().thenApply(stopped ->
+                        stopped ? "Bridge encerrado." : "Nenhum processo do Bridge estava sob controle do mod."));
                     return 1;
                 }))
                 .then(literal("restart").executes(ctx -> {
-                    String result = client.getProcessManager().restart();
-                    feedback(ctx.getSource(), "Reiniciado: " + result, ChatFormatting.GREEN);
+                    reportWhenDone(ctx.getSource(), client.restartBridgeAsync());
                     return 1;
                 }))
                 .then(literal("autostart")
@@ -487,16 +502,31 @@ public final class NarratorCommands {
                             String dir = StringArgumentType.getString(ctx, "directory").trim().replace("\"", "");
                             client.getConfig().bridgeDirectory = dir;
                             client.getConfig().save();
-                            var resolved = client.getProcessManager().resolveBridgeDirectory();
-                            if (resolved != null) {
-                                feedback(ctx.getSource(), "Pasta do Bridge salva: " + resolved, ChatFormatting.GREEN);
+                            boolean usable;
+                            try {
+                                usable = client.getProcessManager().isUsableDirectory(Path.of(dir));
+                            } catch (InvalidPathException e) {
+                                usable = false;
+                            }
+                            if (usable) {
+                                feedback(ctx.getSource(), "Pasta do Bridge salva. Aplique com /narrator bridge restart.", ChatFormatting.GREEN);
                             } else {
-                                feedback(ctx.getSource(), "Caminho salvo, mas 'narrator_bridge/' não foi encontrado em: " + dir, ChatFormatting.RED);
+                                feedback(ctx.getSource(), "Caminho salvo, mas não há um Bridge em: " + dir, ChatFormatting.RED);
                             }
                             return 1;
                         }))));
 
         dispatcher.register(root);
+    }
+
+    private static boolean requireBridge(FabricClientCommandSource src, NarratorJoeClient client) {
+        if (client.getBridge().isConnected()) return true;
+        feedback(src, "Bridge desconectado. Veja /narrator config, aba Sistema.", ChatFormatting.RED);
+        return false;
+    }
+
+    private static void reportWhenDone(FabricClientCommandSource src, CompletableFuture<String> work) {
+        work.thenAccept(msg -> Minecraft.getInstance().execute(() -> feedback(src, msg, ChatFormatting.AQUA)));
     }
 
     private static void showStatus(FabricClientCommandSource src, NarratorJoeClient client) {
@@ -533,7 +563,9 @@ public final class NarratorCommands {
 
     private static void showHelp(FabricClientCommandSource src) {
         feedback(src, "=== Comandos /narrator (Client-Side) ===", ChatFormatting.GOLD);
+        feedback(src, "/narrator config — abre a tela de configuração (ou aperte J)", ChatFormatting.GREEN);
         feedback(src, "/narrator status | pause | resume | test", ChatFormatting.WHITE);
+        feedback(src, "/narrator ask <pergunta> | say <texto> | memory clear", ChatFormatting.WHITE);
         feedback(src, "/narrator tone <chronicle|ironic|epic|documentary|tense|chill|custom ...>", ChatFormatting.WHITE);
         feedback(src, "/narrator mode <organic|minimal|dynamic|chatty|events_only> | length <auto|short|medium|long|varied> | silence <on|off>", ChatFormatting.WHITE);
         feedback(src, "/narrator subtitles <on|off>", ChatFormatting.WHITE);

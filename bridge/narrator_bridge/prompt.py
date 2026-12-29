@@ -72,6 +72,13 @@ BEAT_SPECS: dict[str, BeatSpec] = {
 }
 
 
+LANGUAGE_LABELS = {
+    "pt": "Português do Brasil (PT-BR)",
+    "en": "inglês (English)",
+    "es": "espanhol (Español)",
+}
+
+
 def _short(identifier: str) -> str:
     return identifier.split(":", 1)[-1].replace("_", " ")
 
@@ -211,7 +218,13 @@ class PromptBuilder:
                 "Você pode reagir, comentar ou responder naturalmente ao que foi dito.\n"
             )
 
-        lang_label = "Português do Brasil (PT-BR)" if config.language.lower().startswith("pt") else config.language
+        lang_label = LANGUAGE_LABELS.get(config.language.lower()[:2], config.language)
+        nickname = config.player_nickname.strip()
+        nickname_rule = (
+            f"- O jogador gosta de ser chamado de \"{nickname}\"; use esse apelido no lugar do username.\n"
+            if nickname
+            else ""
+        )
 
         system_prompt = (
             f"{tone_desc}\n\n"
@@ -225,6 +238,7 @@ class PromptBuilder:
             "- Forma de tratamento: fale preferencialmente direto com o jogador usando 'você' (ou sujeito oculto / "
             "termos naturais como 'nosso aventureiro'). EVITE repetir o username do jogador em toda fala — use o nome "
             "só raramente (ex.: em marcos grandes ou quase nunca).\n"
+            f"{nickname_rule}"
             "- NUNCA use markdown, asteriscos, emojis, aspas de roteiro, listas ou nomes técnicos com 'minecraft:'.\n"
             "- NUNCA cite números brutos de JSON (como 'tension 0.88' ou 'age_ms 300'); traduza em narrativa natural.\n"
             "- Se houver ameaça atrás/ao lado do jogador (bearing), conquista recém-desbloqueada ou retorno para casa, "
@@ -232,6 +246,8 @@ class PromptBuilder:
         )
 
         compact_context = self._compact_snapshot(snapshot)
+        if nickname:
+            compact_context["jogador"]["nome"] = nickname
         memory_block = self.narrative_memory.render_for_prompt()
 
         user_prompt = (

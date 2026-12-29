@@ -16,6 +16,11 @@ repositories {
         name = 'Fabric'
         url = 'https://maven.fabricmc.net/'
     }
+    maven {
+        name = 'TerraformersMC'
+        url = 'https://maven.terraformersmc.com/releases/'
+        content { includeGroup 'com.terraformersmc' }
+    }
     mavenCentral()
 }
 
@@ -23,6 +28,8 @@ dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    // Optional integration: only the API is needed, and only at compile time
+    compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") { transitive = false }
 }
 
 processResources {
@@ -57,4 +64,18 @@ jar {
     from("../LICENSE") {
         rename { "${it}_${project.base.archivesName.get()}" }
     }
+}
+
+// Player-ready jar: the same mod plus the standalone bridge made by bridge/packaging/build_bundle.py
+def bridgeBundle = file('../bridge/dist/bundle')
+def bundleIds = fileTree(bridgeBundle) { include '*.id' }.files*.name*.replace('.id', '')
+if (!bundleIds.isEmpty()) {
+    def bundledJar = tasks.register('bundledJar', Jar) {
+        dependsOn tasks.named('jar')
+        archiveClassifier = bundleIds.sort().join('_')
+        from { zipTree(tasks.named('jar').get().archiveFile) }
+        from(bridgeBundle) { into 'narratorjoe-bridge' }
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+    tasks.named('assemble') { dependsOn bundledJar }
 }

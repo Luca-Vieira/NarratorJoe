@@ -56,6 +56,11 @@ public final class SubtitleHudOverlay {
         this.endedAtWallMs = System.currentTimeMillis();
     }
 
+    /** Text being spoken right now, or an empty string. */
+    public String getActiveText() {
+        return speaking ? activeText : "";
+    }
+
     public void clear() {
         this.activeText = "";
         this.speaking = false;
@@ -93,8 +98,6 @@ public final class SubtitleHudOverlay {
         for (FormattedCharSequence line : lines) {
             boxWidth = Math.max(boxWidth, font.width(line));
         }
-        String header = speaking ? "NarratorJoe" : "NarratorJoe";
-        boxWidth = Math.max(boxWidth, font.width(header) + 12);
 
         int padX = 10;
         int padY = 6;

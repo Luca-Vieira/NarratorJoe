@@ -12,6 +12,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Asynchronous, auto-reconnecting local WebSocket client built on Java 25's standard
@@ -52,6 +54,17 @@ public final class BridgeClient {
     private volatile String activeTtsEngine = "kokoro";
     private volatile String activeTtsModel = "";
     private volatile String activeModel = "gemini-3.5-flash-lite";
+    private volatile String bridgeVersion = "";
+    private volatile boolean llmReady = false;
+    private volatile String ttsProblem = "";
+    private volatile Map<String, String> keyMasks = Map.of();
+    private volatile Map<String, Boolean> voicesInstalled = Map.of();
+    private volatile DownloadStatus download = DownloadStatus.NONE;
+
+    /** Progress of a local voice model download running in the bridge. */
+    public record DownloadStatus(boolean active, String engine, int percent) {
+        static final DownloadStatus NONE = new DownloadStatus(false, "", 0);
+    }
 
     public BridgeClient(ModConfig config, Consumer<JsonObject> onMessage, Runnable onConnected) {
         this.config = config;
@@ -177,7 +190,31 @@ public final class BridgeClient {
         if (payload.has("tts_engine")) activeTtsEngine = payload.get("tts_engine").getAsString();
         if (payload.has("tts_model")) activeTtsModel = payload.get("tts_model").getAsString();
         if (payload.has("llm_model")) activeModel = payload.get("llm_model").getAsString();
+        if (payload.has("bridge_version")) bridgeVersion = payload.get("bridge_version").getAsString();
+        if (payload.has("llm_ready")) llmReady = payload.get("llm_ready").getAsBoolean();
+        if (payload.has("tts_problem")) ttsProblem = payload.get("tts_problem").getAsString();
+        if (payload.has("keys")) {
+            keyMasks = payload.getAsJsonObject("keys").entrySet().stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> e.getValue().getAsString()));
+        }
+        if (payload.has("voices_installed")) {
+            voicesInstalled = payload.getAsJsonObject("voices_installed").entrySet().stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> e.getValue().getAsBoolean()));
+        }
+        if (payload.has("download")) {
+            JsonObject d = payload.getAsJsonObject("download");
+            download = new DownloadStatus(
+                d.get("active").getAsBoolean(), d.get("engine").getAsString(), d.get("percent").getAsInt());
+        }
     }
+
+    public String getBridgeVersion() { return bridgeVersion; }
+    public boolean isLlmReady() { return llmReady; }
+    public String getTtsProblem() { return ttsProblem; }
+    /** Masked key stored for a provider (e.g. "gemini", "openai_tts"), or an empty string. */
+    public String getKeyMask(String provider) { return keyMasks.getOrDefault(provider, ""); }
+    public boolean isVoiceInstalled(String engine) { return voicesInstalled.getOrDefault(engine, false); }
+    public DownloadStatus getDownload() { return download; }
 
     public String getBridgeState() { return bridgeState; }
     public double getEmaLlmMs() { return emaLlmMs; }

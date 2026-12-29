@@ -117,6 +117,54 @@ public final class RollingWindow {
         recordMoment("villager_traded", 74, nowActiveMs, "villager_traded", detail);
     }
 
+    /** Net result of a visit to a container, crafting station or the player's own inventory. */
+    public synchronized void recordStationResult(String station, List<String> gained, List<String> lost, long nowActiveMs) {
+        String gainedText = String.join(", ", gained.subList(0, Math.min(3, gained.size())));
+        String lostText = String.join(", ", lost.subList(0, Math.min(3, lost.size())));
+        switch (station) {
+            case "villager_trade" -> {
+                if (!gained.isEmpty()) recordVillagerTrade(nowActiveMs, "trocou por " + gainedText);
+            }
+            case "crafting_table", "inventory" -> {
+                // Something in, something out: the player crafted (rather than dropped or picked up) items
+                if (!gained.isEmpty() && !lost.isEmpty()) {
+                    boolean milestone = gained.stream().anyMatch(RollingWindow::isMilestoneCraft);
+                    recordMoment("crafted_" + gainedText, milestone ? 70 : 56, nowActiveMs, "item_crafted", gainedText);
+                }
+            }
+            case "furnace", "blast_furnace", "smoker" -> {
+                if (!gained.isEmpty()) recordMoment("smelted", 54, nowActiveMs, "item_smelted", gainedText);
+            }
+            case "anvil" -> {
+                if (!gained.isEmpty()) recordMoment("anvil_result", 60, nowActiveMs, "anvil_used", gainedText);
+            }
+            case "chest" -> {
+                if (!gained.isEmpty()) recordMoment("chest_taken", 55, nowActiveMs, "chest_items_taken", gainedText);
+                if (!lost.isEmpty()) recordMoment("chest_stored", 45, nowActiveMs, "chest_items_stored", lostText);
+            }
+            default -> {
+                // Enchanting and brewing already produce their own moments
+            }
+        }
+    }
+
+    public synchronized void recordFishCaught(String detail, long nowActiveMs) {
+        recordMoment("fish_caught", 64, nowActiveMs, "fish_caught", detail);
+    }
+
+    public synchronized void recordConsumed(String itemId, long nowActiveMs) {
+        boolean special = itemId.contains("golden_apple") || itemId.contains("potion");
+        recordMoment("consumed", special ? 68 : 48, nowActiveMs, "food_or_drink_consumed", shortId(itemId));
+    }
+
+    public synchronized void recordMounted(String vehicleId, long nowActiveMs) {
+        recordMoment("mounted", 57, nowActiveMs, "started_riding", shortId(vehicleId));
+    }
+
+    public synchronized void recordSkyChange(String phase, long nowActiveMs) {
+        recordMoment("sky_change", 50, nowActiveMs, "time_changed", phase);
+    }
+
     public synchronized void recordSleep(long nowActiveMs) {
         sleptInBed = true;
         recordMoment("slept_in_bed", 64, nowActiveMs, "slept_in_bed", "descansou na cama");
@@ -443,6 +491,16 @@ public final class RollingWindow {
             || id.contains("totem_of_undying")
             || id.contains("elytra")
             || id.contains("enchanted_golden_apple");
+    }
+
+    private static boolean isMilestoneCraft(String item) {
+        return item.contains("pickaxe")
+            || item.contains("sword")
+            || item.contains("chestplate")
+            || item.contains("shield")
+            || item.contains("enchanting_table")
+            || item.contains("beacon")
+            || item.contains("ender_eye");
     }
 
     private static boolean isBoss(String id) {
