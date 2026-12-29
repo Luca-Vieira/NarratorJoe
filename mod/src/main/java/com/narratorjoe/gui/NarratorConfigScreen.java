@@ -37,7 +37,7 @@ public final class NarratorConfigScreen extends Screen {
     private static final int GAP = 10;
     private static final int ROW = 24;
     private static final int WIDE = COLUMN * 2 + GAP;
-    private static final int CONTENT_TOP = 54;
+    private static final int CONTENT_TOP = 49;
     private static final long NOTICE_MS = 9000L;
 
     private static final int WHITE = 0xFFFFFFFF;

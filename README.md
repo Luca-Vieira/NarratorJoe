@@ -1,106 +1,72 @@
-# 🎙️ NarratorJoe v2.4
+# NarratorJoe
 
-[![Minecraft](https://img.shields.io/badge/Minecraft-26.4-brightgreen.svg)](https://www.minecraft.net/)
-[![Fabric](https://img.shields.io/badge/Fabric%20Loader-%E2%89%A50.20.1-blue.svg)](https://fabricmc.net/)
-[![Java](https://img.shields.io/badge/Java-25-orange.svg)](https://adoptium.net/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Minecraft 26.4](https://img.shields.io/badge/Minecraft-26.4-brightgreen.svg)](https://www.minecraft.net/)
+[![Fabric](https://img.shields.io/badge/Mod%20loader-Fabric-blue.svg)](https://fabricmc.net/)
+[![Licença MIT](https://img.shields.io/badge/Licen%C3%A7a-MIT-green.svg)](#licença)
 
-> **Narrador semântico em tempo real com IA (Gemini, Gemma ou qualquer API compatível com OpenAI) e voz sincronizada (TTS local ou por API) para Minecraft 26.4 (Fabric Client-Side).**
+**Um narrador com IA para o seu Minecraft.** O Joe acompanha o que você faz e comenta em voz alta, em português, com legendas na tela.
 
-O **NarratorJoe** observa continuamente o que acontece ao seu redor no Minecraft e narra sua jornada em tempo real — com áudio falado e legendas sincronizadas no HUD — funcionando tanto em **Singleplayer** quanto em **servidores Multiplayer** (mod 100% *client-side*, sem precisar instalar nada no servidor).
+![Legenda do narrador durante o jogo](docs/images/legenda.png)
 
----
+- **Reage ao que acontece de verdade:** combate, mineração, construção, pesca, fome, anoitecer, conquistas, chat e perigos por perto.
+- **Você escolhe quem narra:** sete tons prontos, incluindo um **Professor** que orienta quem está aprendendo, ou uma [personalidade sua em JSON](#crie-sua-personalidade).
+- **Lembra da sua história:** cada mundo tem uma memória, que continua na próxima sessão.
+- **Conversa com você:** pergunte com `/narrator ask como eu acho diamante?`.
+- **Voz grátis no seu PC**, vozes online ou só legendas.
+- **Funciona sozinho ou em servidores:** o mod roda só no seu jogo, sem instalar nada no servidor.
 
-## ✨ Principais Recursos
+## Instalação
 
-- **Coleta Semântica Contínua:** em vez de despejar logs brutos, o mod agrega episódios (mineração, construção, combate, inventário, viagens, estações de crafting/fornalha/trocas com villagers, sono na cama), radar direcional de ameaças (`ahead`, `behind`, `left`, `right` + linha de visão + creeper armando), raycast da mira, armadura equipada, pesca, comida, montaria, amanhecer/anoitecer, conquistas, chat e detecção automática de base ("casa") e estruturas/POIs.
-- **Sincronização à Prova de Pausa e Atrasos:**
-  - Comunicação bidirecional via **WebSocket local**, com uma porta livre para cada jogo aberto.
-  - **Relógio de jogo ativo (`ActiveClock`):** congela ao apertar `ESC`, pausando o áudio instantaneamente e evitando janelas fantasmas.
-  - **Streaming frase-a-frase** (LLM → TTS → Áudio), prefetch preditivo por latência medida (EMA), filas `NORMAL`/`URGENT` com cancelamento e validação anti-obsolescência (TTL).
-- **Modos de Ritmo, Silêncios & Chat Interativo:** escolha entre 5 modos (`/narrator mode organic|minimal|dynamic|chatty|events_only`) que combinam silêncios naturais de minutos na rotina, rajadas em momentos agitados e variação entre observações rápidas (6–14 palavras) e crônicas mais longas (45–75 palavras) — além de responder diretamente quando você menciona `"Joe"` ou `"narrador"` no chat!
-- **Professor:** o tom **Professor** guia quem está aprendendo, com uma dica prática por fala de acordo com a cena (perigo, fome, noite, próximo passo).
-- **Dois jogos ao mesmo tempo:** cada Minecraft aberto tem o próprio Bridge; chaves e vozes são compartilhadas.
-- **Personalidades em JSON:** crie e compartilhe narradores com jeito de falar, bordões e voz próprios.
-- **Memória Narrativa em 3 Camadas:** combina últimas 5 falas literais, linha do tempo dos marcos e arcos em aberto (*open threads*). A memória é salva por mundo/servidor, então a história continua na próxima sessão.
-- **TTS Local ou em Nuvem:** suporta **Kokoro-ONNX** (PT-BR natural na CPU), **Piper TTS** (ultra-leve), **Gemini TTS**, **OpenAI TTS**, **ElevenLabs** ou modo somente legendas (`off`).
-- **Sem Python para jogar:** o Bridge vai dentro do `.jar` como executável. O mod extrai, inicia, religa se ele cair e encerra ao sair do jogo.
-- **Tela de configuração no jogo:** aperte **J**, use o botão **NarratorJoe** no menu de pausa, `/narrator config` ou o Mod Menu (opcional).
+Você precisa de **Windows 64 bits** e **Minecraft Java 26.4**. Não precisa instalar Python nem Java: o launcher oficial já traz o Java.
 
----
+1. Instale o [Fabric](https://fabricmc.net/use/installer/) para a versão 26.4.
+2. Baixe a [Fabric API](https://modrinth.com/mod/fabric-api) para a 26.4.
+3. Baixe o `narratorjoe-…-windows-x64.jar` em [Releases](https://github.com/Luca-Vieira/NarratorJoe/releases). Se ainda não houver versão publicada, [gere o arquivo pelo código](docs/DESENVOLVIMENTO.md#gerar-o-jar-para-jogadores).
+4. Aperte `Win + R`, abra `%appdata%\.minecraft` e coloque os dois arquivos na pasta `mods` (crie se não existir).
+5. Abra o jogo pelo perfil **Fabric**.
 
-## 🚀 Instalação (jogadores, Windows x64)
+Usa Prism, CurseForge ou Modrinth App? É igual: coloque os dois arquivos na pasta `mods` da instância.
 
-Você precisa do **Minecraft Java 26.4** com [Fabric Loader](https://fabricmc.net/use/installer/) `≥ 0.20.1` e da [Fabric API para 26.4](https://modrinth.com/mod/fabric-api). **Não precisa instalar Python.**
+## Primeira configuração
 
-1. Coloque `narratorjoe-<versão>-windows-x64.jar` e a Fabric API em `.minecraft/mods`.
-2. Abra o jogo e aperte **J** dentro de um mundo (ou use o Mod Menu na tela inicial).
-3. Aba **IA**: clique em **Obter** para criar uma chave gratuita no Google AI Studio, cole com `Ctrl+V` e clique em **Salvar**.
-4. Aba **Voz**: clique em **Baixar voz local (121 MB)**, uma única vez, e depois em **Ouvir voz**. Se preferir não baixar nada, escolha o motor `Gemini` (usa a mesma chave) ou `Sem voz` (só legendas).
+Entre em um mundo e aperte **J**. São dois passos, feitos uma vez só.
 
-> 🔒 **Segurança:** sua API key fica só no seu computador e vai apenas ao serviço que a emitiu. Ela nunca passa pelo servidor do jogo nem é gravada em logs.
+**1. Aba IA:** clique em **Obter**, crie uma chave do Google Gemini (há uma cota gratuita), cole com `Ctrl+V` e clique em **Salvar**.
 
-Os dados (chaves, vozes, memória e `bridge.log`) ficam em `%LOCALAPPDATA%\NarratorJoe`, fora da pasta do jogo, e são mantidos ao atualizar o mod. No macOS: `~/Library/Application Support/NarratorJoe`. No Linux: `~/.local/share/narratorjoe`.
+![Aba IA da tela de configuração](docs/images/tela-ia.png)
 
-O executável não tem assinatura digital, então o antivírus pode pedir confirmação na primeira vez.
+**2. Aba Voz:** clique em **Baixar voz local (121 MB)** e depois em **Ouvir voz**. Não quer baixar? Mude o **Motor** para **Gemini**, que usa a mesma chave, ou para **Sem voz**, que mostra só as legendas.
 
-### Outros provedores de IA e modelos locais
+![Aba Voz da tela de configuração](docs/images/tela-voz.png)
 
-Na aba **IA**, o provedor **Tipo OpenAI** aceita qualquer serviço compatível com essa API:
+Pronto. Para conferir, volte à aba **IA** e clique em **Testar narração**.
 
-| Serviço | Endereço da API |
+## Escolha o narrador
+
+Tudo fica na aba **Narrador**:
+
+![Aba Narrador da tela de configuração](docs/images/tela-narrador.png)
+
+| Tom | Como ele fala |
 | :--- | :--- |
-| OpenAI | *(deixe vazio)* |
-| OpenRouter | `https://openrouter.ai/api/v1` |
-| Groq | `https://api.groq.com/openai/v1` |
-| Ollama (local, sem chave) | `http://127.0.0.1:11434/v1` |
-| LM Studio (local, sem chave) | `http://127.0.0.1:1234/v1` |
+| **Crônica** | Conta sua aventura como uma história. É o padrão. |
+| **Irônico** | Humor seco sobre as suas decisões. |
+| **Épico** | Um bardo que trata tudo como lenda. |
+| **Documentário** | Observa você como um animal em seu habitat. |
+| **Suspense** | Sombrio e tenso. |
+| **Tranquilo** | Um amigo assistindo do sofá. |
+| **Professor** | Dá uma dica prática por fala, conforme a cena: perigo, fome, noite, próximo passo. |
+| **Personalizado** | Você descreve o estilo em uma frase. |
 
----
+Acha que ele fala demais ou de menos? Mude o **Ritmo** (de **Contemplativo** a **Falante**) e o **Intervalo**.
 
-## 🏗️ Gerar o `.jar` a partir do código
+### Crie sua personalidade
 
-Precisa de **Python 3.11+** e **JDK 25** (`JAVA_HOME`) só na máquina que compila.
+Cada arquivo `.json` da pasta de personalidades vira uma opção no botão **Tom**. O mod já cria um exemplo, `pirata.json`.
 
-```powershell
-git clone https://github.com/Luca-Vieira/NarratorJoe.git
-cd NarratorJoe
-powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
-```
-
-O script cria o executável, testa-o em um ambiente sem Python e gera em `mod/build/libs/`:
-
-- `narratorjoe-<versão>-windows-x64.jar`: **o arquivo para jogadores**, com o Bridge dentro.
-- `narratorjoe-<versão>.jar`: só o mod, para quem roda o Bridge pelo código-fonte.
-
-O PyInstaller não faz compilação cruzada: para Linux ou macOS, rode em cada sistema (o caminho está previsto no código, mas **ainda não foi testado**):
-
-```bash
-cd bridge && python3 -m venv .venv-build && .venv-build/bin/pip install -e ".[bundle]"
-.venv-build/bin/python packaging/build_bundle.py
-cd ../mod && ./gradlew build
-```
-
-### Rodar o Bridge pelo código-fonte (desenvolvimento)
-
-```powershell
-cd bridge
-python -m venv .venv
-.\.venv\Scripts\pip.exe install -e ".[kokoro,dev]"
-.\.venv\Scripts\python.exe -m narrator_bridge
-```
-
-O Bridge aberto à mão usa a porta `8765`. Para o mod se conectar a ele, desligue **Iniciar com o jogo** na aba **Sistema** e reabra o Minecraft. Se preferir que o mod inicie o seu código, use `/narrator bridge path <pasta bridge>`. Nos dois casos, chaves e vozes ficam na própria pasta `bridge/`.
-
----
-
-## 🎭 Personalidades em JSON
-
-Cada arquivo `.json` em `config/narratorjoe/personalities/`, dentro da pasta do jogo, vira uma opção do botão **Tom**. Na primeira vez o mod cria um exemplo, `pirata.json`.
-
-1. Aperte **J** e, na aba **Narrador**, clique em **Abrir personalidades** (se o Tom estiver em "Personalizado", troque-o para ver o botão).
-2. Copie `pirata.json`, renomeie a cópia, edite os textos e salve em UTF-8.
-3. Clique em **Recarregar** e escolha a personalidade no botão **Tom**, ou use `/narrator tone <nome>`.
+1. Na aba **Narrador**, clique em **Abrir personalidades**. O botão some quando o Tom é **Personalizado**; escolha outro tom para vê-lo.
+2. Copie `pirata.json`, mude os textos e salve.
+3. No jogo, clique em **Recarregar** e escolha a personalidade no botão **Tom**.
 
 ```json
 {
@@ -116,115 +82,96 @@ Cada arquivo `.json` em `config/narratorjoe/personalities/`, dentro da pasta do 
 
 | Campo | O que faz |
 | :--- | :--- |
-| `prompt` | **Obrigatório.** Quem é o narrador e como ele fala (até 4000 caracteres). |
-| `name` | Nome mostrado no jogo (até 40 caracteres). Sem ele, vale o nome do arquivo. |
+| `prompt` | **Obrigatório.** Quem é o narrador e como ele fala. Até 4000 caracteres. |
+| `name` | Nome mostrado no jogo, com até 40 caracteres. Sem ele, vale o nome do arquivo. |
 | `catchphrases` | Bordões, usados de vez em quando. |
 | `avoid` | O que ele não deve dizer. |
 | `examples` | Falas de exemplo, para imitar o estilo. |
-| `voices` | Voz por motor (`kokoro`, `piper`, `gemini`, `openai`, `elevenlabs`). Vale só enquanto a personalidade estiver ativa. |
+| `voices` | Voz para cada motor. Vale só enquanto a personalidade está ativa. |
 | `speed` | Velocidade da fala, de `0.6` a `1.8`. |
 
-As listas aceitam até 12 itens de 300 caracteres. Se um arquivo tiver erro, a tela mostra qual é e onde está, e os outros continuam funcionando. Para compartilhar uma personalidade, basta enviar o arquivo: ele não contém chaves nem consegue mudar outras configurações.
+As listas aceitam até 12 itens de 300 caracteres. Se um arquivo tiver erro, a tela mostra qual é e o motivo, e os outros continuam funcionando. Para compartilhar, basta enviar o arquivo: ele não contém chaves nem muda outras configurações.
 
----
+## Comandos
 
-## 🎮 Comandos In-Game (`/narrator`)
+Quase tudo está na tela da tecla **J**. No dia a dia, estes são os mais úteis:
 
-Todas as opções abaixo são aplicadas em tempo real e salvas automaticamente:
-
-| Comando | Descrição |
+| Comando | O que faz |
 | :--- | :--- |
-| `/narrator config` | Abre a tela de configuração (igual à tecla **J**). |
-| `/narrator ask <pergunta>` | Conversa com o narrador sem passar pelo chat público. |
-| `/narrator say <texto>` | Faz o narrador falar exatamente o texto, sem usar a IA. |
-| `/narrator memory clear` | Apaga o que o narrador lembra deste mundo. |
-| `/narrator status` | Mostra conexão WebSocket, ciclo do jogo, modelo, latência EMA (LLM/TTS) e tempo até a próxima fala. |
-| `/narrator test` | Dispara uma narração imediata com a cena atual para testar IA + voz + legendas. |
-| `/narrator pause` / `resume` | Pausa ou retoma a narração manualmente. |
-| `/narrator tone <preset\|custom ...>` | Muda o estilo do narrador: `chronicle`, `ironic`, `epic`, `documentary`, `tense`, `chill`, `teacher` (professor que orienta), `custom <descrição livre>` ou o nome de uma [personalidade em JSON](#-personalidades-em-json). |
-| `/narrator mode <modo>` | Seleciona o modo de ritmo e silêncio: `organic` (padrão), `minimal` (silêncios de 2–5 min), `dynamic` (silêncios + rajadas intensas), `chatty` (falante) ou `events_only` (só eventos marcantes). |
-| `/narrator length <perfil>` | Controla a variação de tamanho das falas: `auto`, `short`, `medium`, `long` ou `varied`. |
-| `/narrator silence <on\|off>` | Liga ou desliga o silêncio inteligente quando não há novidades relevantes. |
-| `/narrator subtitles <on\|off>` | Liga ou desliga as legendas sincronizadas no HUD. |
-| `/narrator spacing <segundos>` | Define o espaçamento base (em tempo de jogo ativo) entre o fim de uma fala e a próxima. |
-| `/narrator variance <segundos>` | Define a variação aleatória (`±N`s) no espaçamento para um ritmo mais natural. |
-| `/narrator apikey <chave\|status\|clear>` | Salva, consulta (mascarada) ou remove sua Gemini API key no Bridge local. |
-| `/narrator model <modelo>` | Troca o modelo de texto em tempo real (ex.: `gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemma-4-31b-it`, `gemma-3-27b-it`). |
-| `/narrator tts <motor>` | Escolhe o motor de voz: `kokoro`, `piper` (locais), `gemini`, `openai`, `elevenlabs` (APIs) ou `off` (só legendas). |
-| `/narrator ttskey <provedor> <chave\|status\|clear>` | Salva a API key do TTS de nuvem (`gemini`, `openai`, `elevenlabs`). O `gemini` reaproveita `/narrator apikey` automaticamente se não definir outra. |
-| `/narrator ttsmodel <modelo\|default>` | Troca o modelo de TTS em nuvem (ex.: `gemini-2.5-flash-preview-tts`, `gpt-4o-mini-tts`, `eleven_flash_v2_5`). |
-| `/narrator voice <voz>` | Escolhe a voz (Kokoro PT-BR: `pm_alex`, `pf_dora`, `pm_santa`; Gemini: `Charon`, `Kore`, `Puck`, `Fenrir`; OpenAI: `onyx`, `ash`, `coral`; ElevenLabs: `adam`, `rachel` ou `voice_id`). |
-| `/narrator volume <0-100>` | Ajusta o volume da narração. |
-| `/narrator bridge <status\|start\|stop\|restart\|autostart\|path>` | Gerencia o processo do Bridge direto do jogo. |
+| `/narrator ask <pergunta>` | Pergunta algo ao narrador sem usar o chat público. |
+| `/narrator pause` e `/narrator resume` | Pausa e retoma a narração. |
+| `/narrator tone <nome>` | Troca o tom ou a personalidade. |
+| `/narrator say <texto>` | Faz o narrador falar exatamente esse texto. |
+| `/narrator memory clear` | Apaga o que ele lembra deste mundo. |
+| `/narrator status` | Mostra se está tudo conectado. |
 
----
+Ele também responde se você disser "Joe" ou "narrador" no chat, mas aí os outros jogadores veem a mensagem. Para pausar com uma tecla, defina o atalho em **Opções → Controles**.
 
-## 🧠 Dicas de Modelos & Cota Gratuita
+<details>
+<summary>Todos os outros comandos</summary>
 
-- **`gemini-3.5-flash-lite` (Padrão):** rápido, ótimo português e cota gratuita generosa (~500 req/dia, 15 RPM no AI Studio).
-- **`gemma-4-31b-it` / `gemma-3-27b-it`:** usam a mesma Gemini API key com cota gratuita bem maior (até 14.400 req/dia / 30 RPM no AI Studio).
-- **Quer testar TTS sem baixar modelos locais?** Rode `/narrator tts gemini` (usa a mesma chave Gemini que você já configurou!) ou `/narrator tts off` para usar apenas legendas no HUD.
+| Comando | O que faz |
+| :--- | :--- |
+| `/narrator config` | Abre a tela de configuração. |
+| `/narrator help` | Lista os comandos no jogo. |
+| `/narrator test` | Pede uma fala agora, com a cena atual. |
+| `/narrator tone custom <descrição>` | Define um tom escrito por você. Os tons prontos são `chronicle`, `ironic`, `epic`, `documentary`, `tense`, `chill` e `teacher`. |
+| `/narrator mode <ritmo>` | `organic`, `minimal`, `dynamic`, `chatty` ou `events_only`. |
+| `/narrator length <tamanho>` | `auto`, `short`, `medium`, `long` ou `varied`. |
+| `/narrator silence <on\|off>` | Silêncio inteligente quando nada interessante acontece. |
+| `/narrator subtitles <on\|off>` | Legendas na tela. |
+| `/narrator spacing <segundos>` | Tempo entre as falas. |
+| `/narrator variance <segundos>` | Variação aleatória desse tempo. |
+| `/narrator apikey <chave\|status\|clear>` | Chave do provedor de IA atual. Prefira a tela, onde a chave fica escondida. |
+| `/narrator model <modelo>` | Modelo de IA que escreve as falas. |
+| `/narrator tts <motor>` | `kokoro`, `piper`, `gemini`, `openai`, `elevenlabs` ou `off`. |
+| `/narrator voice <voz>` | Voz do motor atual. |
+| `/narrator volume <0-100>` | Volume da narração. |
+| `/narrator ttskey <provedor> <chave\|status\|clear>` | Chave da voz online (`gemini`, `openai` ou `elevenlabs`). |
+| `/narrator ttsmodel <modelo\|default>` | Modelo da voz online. |
+| `/narrator bridge <status\|start\|stop\|restart>` | Controla o Bridge, o programa que fala com a IA e toca a voz. |
+| `/narrator bridge autostart <on\|off>` | Inicia o Bridge junto com o jogo. |
+| `/narrator bridge path <pasta>` | Usa um Bridge de outra pasta (para desenvolvimento). |
 
----
+</details>
 
-## 🛠️ Solução de Problemas (Troubleshooting)
+## Usar outra IA
 
-- **Bridge desligado:**
-  - Aba **Sistema** → **Reiniciar Bridge**. O resultado aparece na parte de baixo da tela.
-  - `/narrator bridge status` mostra o último erro e a pasta de dados; o detalhe fica em `bridge.log`.
-  - Confira se o antivírus não bloqueou `narratorjoe-bridge.exe`.
-- **Legendas aparecem, mas sem som:** a voz local ainda não foi baixada, ou o motor de nuvem está sem chave. Veja a aba **Voz**.
-- **Erro `429 RESOURCE_EXHAUSTED`:**
-  - A cota diária do modelo selecionado acabou no plano gratuito. Troque para `/narrator model gemini-3.5-flash-lite` ou `/narrator model gemma-4-31b-it`.
-- **Erro de versão do Java ao compilar (`Unsupported class file major version`):**
-  - Minecraft 26.4 exige **Java 25**. Verifique `java -version` e confirme que `JAVA_HOME` aponta para o JDK 25.
-- **Onde ver os logs:**
-  - Logs do Bridge: `%LOCALAPPDATA%\NarratorJoe\bridge.log` e `.minecraft/logs/narratorjoe-bridge.log`.
-  - Logs do Mod: `.minecraft/logs/latest.log`.
+O Gemini é o caminho mais simples, mas o provedor **Tipo OpenAI**, na aba **IA**, aceita qualquer serviço compatível. Preencha o nome do modelo e o endereço:
 
----
+| Serviço | Endereço da API |
+| :--- | :--- |
+| OpenAI | *(deixe vazio)* |
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| Groq | `https://api.groq.com/openai/v1` |
+| Ollama, no seu PC e sem chave | `http://127.0.0.1:11434/v1` |
+| LM Studio, no seu PC e sem chave | `http://127.0.0.1:1234/v1` |
 
-## 🧪 Testes Automatizados (Desenvolvimento)
+## Privacidade
 
-```powershell
-cd bridge
-.\.venv\Scripts\pip.exe install -e ".[dev]"
-.\.venv\Scripts\pytest.exe -v
-```
+- **O que sai do seu PC:** para criar cada fala, o mod envia ao serviço de IA um resumo da cena. Ele inclui seu nome ou apelido, mensagens recentes do chat e os nomes de jogadores próximos. As vozes online recebem o texto da fala.
+- **Para não enviar nada:** use Ollama ou LM Studio com a voz local.
+- **Suas chaves** ficam no seu computador e vão só para o serviço que você configurou. Nunca passam pelo servidor do jogo.
+- **Seus dados** (chaves, vozes e memória) ficam em `%LOCALAPPDATA%\NarratorJoe`. Eles valem para todas as suas instalações e continuam lá quando você atualiza o mod.
 
----
+## Problemas comuns
 
-## 📂 Estrutura do Repositório
+A parte de baixo da tela **J** costuma dizer o que está errado.
 
-```text
-NarratorJoe/
-├── mod/                                    # Mod Fabric Client-Side (Java 25 / Minecraft 26.4)
-│   └── src/main/java/com/narratorjoe/
-│       ├── NarratorJoeClient.java          # Entrypoint, eventos de ciclo de vida e chat/advancements
-│       ├── config/ModConfig.java           # Configuração client-side persistida
-│       ├── gui/                            # Tela de configuração (tecla J) + integração com Mod Menu
-│       ├── sync/                           # ActiveClock, BridgeClient WS, BridgeBundle, BridgeProcessManager
-│       ├── collector/                      # RollingWindow contínuo + SemanticCollector + Radar/POIs
-│       ├── command/NarratorCommands.java   # Comandos client-side /narrator
-│       └── hud/SubtitleHudOverlay.java     # Legendas no HUD (HudElementRegistry + GuiGraphicsExtractor)
-├── scripts/build-release.ps1               # Gera o .jar completo para jogadores
-└── bridge/                                 # Serviço Python (distribuído como executável)
-    ├── packaging/                          # PyInstaller, autoteste e licenças de terceiros
-    ├── narrator_bridge/
-    │   ├── server.py                       # Servidor WebSocket local (127.0.0.1:8765)
-    │   ├── sync_engine.py                  # EMA, lookahead, spacing+jitter, TTL, pause/resume ESC
-    │   ├── memory.py                       # Memória narrativa em 3 camadas (falas, timeline, arcos)
-    │   ├── schemas.py                      # Modelos Pydantic v2 do protocolo e JSON semântico
-    │   ├── prompt.py                       # Presets de tom PT-BR + compensação temporal
-    │   ├── models_manager.py               # Download das vozes com retomada e SHA-256
-    │   ├── llm/                            # Gemini/Gemma, APIs compatíveis com OpenAI, Mock
-    │   ├── tts/                            # Kokoro-ONNX, Piper, Gemini TTS, OpenAI TTS, ElevenLabs, Noop
-    │   └── audio/player.py                 # Player PCM streaming com pause/fade/resume/abort
-    └── tests/                              # Testes unitários e assíncronos (pytest)
-```
+| Problema | O que fazer |
+| :--- | :--- |
+| "Bridge desligado" | Aba **Sistema** → **Reiniciar Bridge**. Se não resolver, veja se o antivírus bloqueou `narratorjoe-bridge.exe`, que não tem assinatura digital. |
+| "Este .jar não inclui o Bridge" | Você baixou o arquivo menor. Use o que termina em `windows-x64.jar`. |
+| Tem legenda, mas não tem som | Aba **Voz**: baixe a voz local ou salve a chave da voz online. Confira também o volume. |
+| Erro `429` ou `RESOURCE_EXHAUSTED` | A cota gratuita acabou. Espere ela renovar ou troque o **Modelo** na aba **IA**. Veja os [limites do Gemini](https://ai.google.dev/gemini-api/docs/rate-limits). |
+| Ele lembra de um mundo que apaguei | O novo tem o mesmo nome do antigo. Use **Apagar memória** na aba **Narrador**. |
 
----
+Vai [relatar um problema](https://github.com/Luca-Vieira/NarratorJoe/issues)? Anexe `%LOCALAPPDATA%\NarratorJoe\bridge.log` e `.minecraft\logs\latest.log`. **Não envie a pasta `NarratorJoe` inteira:** suas chaves ficam nela.
 
-## 📄 Licença
+## Para desenvolvedores
 
-O código do NarratorJoe é **MIT**. O executável do Bridge inclui componentes GPL (espeak-ng, phonemizer e piper-tts), por isso **o executável, como um todo, é distribuído sob GPL-3.0-or-later**. Detalhes em [THIRD_PARTY_NOTICES.md](bridge/packaging/THIRD_PARTY_NOTICES.md).
+Compilação, arquitetura e testes estão em [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md). Linux e macOS estão previstos no código, mas ainda não foram testados.
+
+## Licença
+
+O código é [MIT](LICENSE). O executável do Bridge inclui componentes GPL (espeak-ng, phonemizer e piper-tts), por isso ele, como um todo, é distribuído sob **GPL-3.0-or-later**. Veja os [avisos de terceiros](bridge/packaging/THIRD_PARTY_NOTICES.md).
