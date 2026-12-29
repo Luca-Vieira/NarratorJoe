@@ -204,7 +204,8 @@ public final class NarratorJoeClient implements ClientModInitializer {
     private static String currentWorldId(Minecraft mc) {
         var local = mc.getSingleplayerServer();
         if (local != null) {
-            return "sp:" + local.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
+            // Full path: installations share the bridge data, and world names like "New World" repeat across them
+            return "sp:" + local.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
         }
         var server = mc.getCurrentServer();
         return server != null ? "mp:" + server.ip : "";
