@@ -33,7 +33,26 @@ TONE_PRESETS: dict[str, str] = {
         "Você é um companheiro tranquilo e bem-humorado assistindo à jogatina do sofá. "
         "Conversa leve, natural, acolhedora e descontraída."
     ),
+    "teacher": (
+        "Você é um professor de Minecraft paciente, animado e didático, que acompanha o jogador como um tutor "
+        "ao lado dele. Explica o porquê das coisas em palavras simples, comemora os acertos e trata cada erro "
+        "como lição, sem dar bronca nem soar superior."
+    ),
 }
+
+# Tones that guide the player instead of only narrating
+GUIDE_TONES = {"teacher"}
+GUIDE_RULE = (
+    "- MODO GUIA (vale mais que narrar): ligue o que acabou de acontecer a UMA única orientação prática, com o "
+    "motivo ou o próximo passo. O conselho fala do agora em diante, mesmo que a cena seja contada no passado.\n"
+    "- Escolha a orientação nesta ordem: perigo imediato (ameaças, pouca vida, fogo); sobrevivência (fome, noite "
+    "chegando, falta de armadura); e só então o próximo passo do progresso (ferramentas, minérios, base, Nether, End).\n"
+    "- Use só o que a CENA ATUAL e a linha do tempo mostram. Você NÃO vê o inventário inteiro: não afirme que o "
+    "jogador tem ou deixou de ter um item que não aparece ali.\n"
+    "- Ensine apenas mecânicas do Minecraft Java de que você tem certeza. Na dúvida sobre receita, número ou altura, "
+    "dê um conselho geral em vez de inventar.\n"
+    "- Não repita um conselho já dado nas últimas falas. Se o jogador fez uma pergunta, responda a ela primeiro.\n"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +258,7 @@ class PromptBuilder:
             "termos naturais como 'nosso aventureiro'). EVITE repetir o username do jogador em toda fala — use o nome "
             "só raramente (ex.: em marcos grandes ou quase nunca).\n"
             f"{nickname_rule}"
+            f"{GUIDE_RULE if config.tone in GUIDE_TONES else ''}"
             "- NUNCA use markdown, asteriscos, emojis, aspas de roteiro, listas ou nomes técnicos com 'minecraft:'.\n"
             "- NUNCA cite números brutos de JSON (como 'tension 0.88' ou 'age_ms 300'); traduza em narrativa natural.\n"
             "- Se houver ameaça atrás/ao lado do jogador (bearing), conquista recém-desbloqueada ou retorno para casa, "

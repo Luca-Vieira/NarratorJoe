@@ -10,7 +10,7 @@
   "narratorjoe.config.tab.voice": "Voice",
   "narratorjoe.config.tab.system": "System",
   "narratorjoe.config.tone": "Tone",
-  "narratorjoe.config.tone.tooltip": "The narrator's personality.",
+  "narratorjoe.config.tone.tooltip": "The narrator's personality. Includes the ones you create in .json files.",
   "narratorjoe.config.mode": "Pacing",
   "narratorjoe.config.mode.tooltip": "How often the narrator speaks and when it prefers silence.",
   "narratorjoe.config.custom_tone": "Custom tone",
@@ -97,6 +97,7 @@
   "narratorjoe.value.tone.documentary": "Documentary",
   "narratorjoe.value.tone.tense": "Suspense",
   "narratorjoe.value.tone.chill": "Chill",
+  "narratorjoe.value.tone.teacher": "Teacher",
   "narratorjoe.value.tone.custom": "Custom",
   "narratorjoe.value.mode.organic": "Natural",
   "narratorjoe.value.mode.minimal": "Contemplative",
@@ -118,5 +119,12 @@
   "narratorjoe.value.engine.off": "No voice",
   "narratorjoe.value.language.pt-br": "Portuguese",
   "narratorjoe.value.language.en-us": "English",
-  "narratorjoe.value.language.es": "Spanish"
+  "narratorjoe.value.language.es": "Spanish",
+  "narratorjoe.config.personalities_folder": "Open personalities",
+  "narratorjoe.config.personalities_folder.tooltip": "Opens the folder with the .json files. Copy pirata.json, change the text and click Reload.",
+  "narratorjoe.config.personalities_reload": "Reload",
+  "narratorjoe.config.personalities_reload.tooltip": "Reads the .json files again and adds the personalities to the Tone button.",
+  "narratorjoe.config.personalities_loaded": "Personalities loaded: %s. Pick one with the Tone button.",
+  "narratorjoe.config.personality_missing": "%s (unavailable)",
+  "narratorjoe.config.set_by_personality": "Set by the personality %s. Your own choice returns when you change the Tone."
 }

@@ -5,6 +5,7 @@ import com.narratorjoe.collector.SemanticCollector;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.narratorjoe.command.NarratorCommands;
 import com.narratorjoe.config.ModConfig;
+import com.narratorjoe.config.Personality;
 import com.narratorjoe.gui.NarratorConfigScreen;
 import com.narratorjoe.hud.SubtitleHudOverlay;
 import com.narratorjoe.sync.ActiveClock;
@@ -84,11 +85,12 @@ public final class NarratorJoeClient implements ClientModInitializer {
     public void onInitializeClient() {
         instance = this;
         this.config = ModConfig.load();
+        Personality.reload();
         this.clock = new ActiveClock();
         this.processManager = new BridgeProcessManager(config);
         this.collector = new SemanticCollector(config, clock);
         this.hudOverlay = new SubtitleHudOverlay(config);
-        this.bridge = new BridgeClient(config, this::handleBridgeMessage, this::onBridgeConnected);
+        this.bridge = new BridgeClient(processManager::endpoint, this::handleBridgeMessage, this::onBridgeConnected);
 
         this.hudOverlay.register();
         NarratorCommands.register(this);
@@ -99,8 +101,7 @@ public final class NarratorJoeClient implements ClientModInitializer {
             startBridgeAsync();
         }
         this.bridge.start();
-        LOG.info("NarratorJoe v2 initialized (client-side, bridge={}, autoStart={})",
-            config.bridgeUrl, config.autoStartBridge);
+        LOG.info("NarratorJoe v2 initialized (client-side, autoStart={})", config.autoStartBridge);
     }
 
     private void registerKeyMappings() {

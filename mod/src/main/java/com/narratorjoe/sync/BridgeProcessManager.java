@@ -6,7 +6,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.file.Files;
@@ -21,7 +23,7 @@ import java.util.stream.Stream;
  * Launches and cleanly stops the local Bridge process.
  *
  * - Uses the executable embedded in the mod jar; a source checkout only when configured or when nothing is embedded.
- * - Never spawns a duplicate if the configured WebSocket port is already accepting connections.
+ * - Every game gets its own bridge on a free port, so two games open at once never fight over one.
  * - The bridge also watches this process, so even a game crash leaves nothing running behind.
  *
  * start/stop may unpack files or wait on a process: call them off the render thread.
@@ -34,11 +36,16 @@ public final class BridgeProcessManager {
     private volatile Process managedProcess = null;
     private volatile boolean stoppedByUser = false;
     private volatile String lastStatus = "";
+    private volatile String endpoint;
     private boolean shutdownHookRegistered = false;
 
     public BridgeProcessManager(ModConfig config) {
         this.config = config;
+        this.endpoint = config.autoStartBridge ? null : config.bridgeUrl;
     }
+
+    /** Address of this game's bridge, or null while the first start is still deciding it. */
+    public String endpoint() { return endpoint; }
 
     /** Where to run the bridge from, and the command line that starts it. */
     private record Launch(Path directory, List<String> command) {}
@@ -62,9 +69,10 @@ public final class BridgeProcessManager {
             stoppedByUser = false;
             if (isManagedProcessAlive()) {
                 lastStatus = "Bridge já está em execução (PID " + managedPid() + ").";
-            } else if (isBridgePortOpen()) {
-                LOG.info("Bridge already listening at {}; not starting another one.", config.bridgeUrl);
-                lastStatus = "Já existe um Bridge rodando em " + config.bridgeUrl + ".";
+            } else if (!config.bridgeUrl.equals(ModConfig.DEFAULT_BRIDGE_URL) && isConfiguredBridgeOpen()) {
+                // Someone edited the address in the config file on purpose: use the bridge that is there
+                endpoint = config.bridgeUrl;
+                lastStatus = "Usando o Bridge que já roda em " + config.bridgeUrl + ".";
             } else {
                 lastStatus = launch();
             }
@@ -82,6 +90,7 @@ public final class BridgeProcessManager {
     public boolean stop() {
         synchronized (lifecycleLock) {
             stoppedByUser = true;
+            endpoint = config.bridgeUrl; // e.g. a developer replacing it with one started by hand
             return terminate();
         }
     }
@@ -109,8 +118,10 @@ public final class BridgeProcessManager {
 
     private String launch() {
         try {
-            Launch launch = resolveLaunch();
+            int port = freePort();
+            Launch launch = resolveLaunch(port);
             if (launch == null) {
+                endpoint = config.bridgeUrl;
                 String msg = "Este .jar não inclui o Bridge para o seu sistema (" + BridgeBundle.platformId()
                     + "). Baixe a versão completa do mod ou aponte uma pasta com /narrator bridge path <pasta>.";
                 LOG.warn(msg);
@@ -126,18 +137,20 @@ public final class BridgeProcessManager {
                 .redirectOutput(ProcessBuilder.Redirect.to(logFile.toFile()))
                 .start();
             this.managedProcess = proc;
+            this.endpoint = "ws://127.0.0.1:" + port + "/ws";
             registerShutdownHookOnce();
-            LOG.info("Started NarratorJoe Bridge (PID {}): {}", proc.pid(), launch.command());
+            LOG.info("Started NarratorJoe Bridge (PID {}, port {}): {}", proc.pid(), port, launch.command());
             return "Bridge iniciado (PID " + proc.pid() + ").";
         } catch (IOException e) {
             LOG.error("Failed to start the bridge", e);
+            if (endpoint == null) endpoint = config.bridgeUrl;
             return "Falha ao iniciar o Bridge: " + e.getMessage();
         }
     }
 
-    private Launch resolveLaunch() throws IOException {
+    private Launch resolveLaunch(int port) throws IOException {
         // 1. A folder the player configured explicitly always wins (development setups)
-        Launch configured = launchFrom(configuredDirectory());
+        Launch configured = launchFrom(configuredDirectory(), port);
         if (configured != null) return configured;
 
         // 2. The executable embedded in this jar
@@ -146,7 +159,7 @@ public final class BridgeProcessManager {
             List<String> cmd = new ArrayList<>(List.of(
                 dir.resolve(BridgeBundle.executableName()).toString(),
                 "--data-dir", BridgeBundle.dataDirectory().toString()));
-            cmd.addAll(commonArguments());
+            cmd.addAll(commonArguments(port));
             return new Launch(dir, cmd);
         }
 
@@ -159,7 +172,7 @@ public final class BridgeProcessManager {
             home.resolve("Desktop").resolve("NarratorJoe").resolve("bridge"),
             home.resolve("NarratorJoe").resolve("bridge")
         )) {
-            Launch found = launchFrom(dir);
+            Launch found = launchFrom(dir, port);
             if (found != null) return found;
         }
         return null;
@@ -177,10 +190,10 @@ public final class BridgeProcessManager {
 
     /** True when `dir` holds something startable: a packaged bridge or a source checkout. */
     public boolean isUsableDirectory(Path dir) {
-        return launchFrom(dir) != null;
+        return launchFrom(dir, 0) != null;
     }
 
-    private Launch launchFrom(Path dir) {
+    private Launch launchFrom(Path dir, int port) {
         if (dir == null || !Files.isDirectory(dir)) return null;
 
         List<String> cmd = new ArrayList<>();
@@ -201,17 +214,24 @@ public final class BridgeProcessManager {
         } else {
             return null;
         }
-        cmd.addAll(commonArguments());
+        cmd.addAll(commonArguments(port));
         return new Launch(dir, cmd);
     }
 
-    private List<String> commonArguments() {
+    private static List<String> commonArguments(int port) {
         return List.of(
-            "--port", String.valueOf(bridgeAddress().getPort()),
+            "--port", String.valueOf(port),
             "--parent-pid", String.valueOf(ProcessHandle.current().pid()));
     }
 
-    private InetSocketAddress bridgeAddress() {
+    /** If another program grabs the port first, the bridge exits and the next attempt picks a new one. */
+    private static int freePort() throws IOException {
+        try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            return probe.getLocalPort();
+        }
+    }
+
+    private InetSocketAddress configuredAddress() {
         String host = null;
         int port = -1;
         try {
@@ -224,9 +244,9 @@ public final class BridgeProcessManager {
         return new InetSocketAddress(host != null ? host : "127.0.0.1", port > 0 ? port : 8765);
     }
 
-    private boolean isBridgePortOpen() {
+    private boolean isConfiguredBridgeOpen() {
         try (Socket socket = new Socket()) {
-            socket.connect(bridgeAddress(), 250);
+            socket.connect(configuredAddress(), 250);
             return true;
         } catch (IOException ignored) {
             return false;

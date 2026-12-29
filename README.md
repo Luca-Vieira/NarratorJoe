@@ -15,10 +15,13 @@ O **NarratorJoe** observa continuamente o que acontece ao seu redor no Minecraft
 
 - **Coleta Semântica Contínua:** em vez de despejar logs brutos, o mod agrega episódios (mineração, construção, combate, inventário, viagens, estações de crafting/fornalha/trocas com villagers, sono na cama), radar direcional de ameaças (`ahead`, `behind`, `left`, `right` + linha de visão + creeper armando), raycast da mira, armadura equipada, pesca, comida, montaria, amanhecer/anoitecer, conquistas, chat e detecção automática de base ("casa") e estruturas/POIs.
 - **Sincronização à Prova de Pausa e Atrasos:**
-  - Comunicação bidirecional via **WebSocket local (`127.0.0.1:8765`)**.
+  - Comunicação bidirecional via **WebSocket local**, com uma porta livre para cada jogo aberto.
   - **Relógio de jogo ativo (`ActiveClock`):** congela ao apertar `ESC`, pausando o áudio instantaneamente e evitando janelas fantasmas.
   - **Streaming frase-a-frase** (LLM → TTS → Áudio), prefetch preditivo por latência medida (EMA), filas `NORMAL`/`URGENT` com cancelamento e validação anti-obsolescência (TTL).
 - **Modos de Ritmo, Silêncios & Chat Interativo:** escolha entre 5 modos (`/narrator mode organic|minimal|dynamic|chatty|events_only`) que combinam silêncios naturais de minutos na rotina, rajadas em momentos agitados e variação entre observações rápidas (6–14 palavras) e crônicas mais longas (45–75 palavras) — além de responder diretamente quando você menciona `"Joe"` ou `"narrador"` no chat!
+- **Professor:** o tom **Professor** guia quem está aprendendo, com uma dica prática por fala de acordo com a cena (perigo, fome, noite, próximo passo).
+- **Dois jogos ao mesmo tempo:** cada Minecraft aberto tem o próprio Bridge; chaves e vozes são compartilhadas.
+- **Personalidades em JSON:** crie e compartilhe narradores com jeito de falar, bordões e voz próprios.
 - **Memória Narrativa em 3 Camadas:** combina últimas 5 falas literais, linha do tempo dos marcos e arcos em aberto (*open threads*). A memória é salva por mundo/servidor, então a história continua na próxima sessão.
 - **TTS Local ou em Nuvem:** suporta **Kokoro-ONNX** (PT-BR natural na CPU), **Piper TTS** (ultra-leve), **Gemini TTS**, **OpenAI TTS**, **ElevenLabs** ou modo somente legendas (`off`).
 - **Sem Python para jogar:** o Bridge vai dentro do `.jar` como executável. O mod extrai, inicia, religa se ele cair e encerra ao sair do jogo.
@@ -87,7 +90,41 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m narrator_bridge
 ```
 
-Se a porta `8765` já estiver em uso por um Bridge, o mod se conecta a ele em vez de abrir o executável. Para o mod iniciar sempre o seu código, use `/narrator bridge path <pasta bridge>`. Nesse modo, chaves e vozes ficam na própria pasta `bridge/`.
+O Bridge aberto à mão usa a porta `8765`. Para o mod se conectar a ele, desligue **Iniciar com o jogo** na aba **Sistema** e reabra o Minecraft. Se preferir que o mod inicie o seu código, use `/narrator bridge path <pasta bridge>`. Nos dois casos, chaves e vozes ficam na própria pasta `bridge/`.
+
+---
+
+## 🎭 Personalidades em JSON
+
+Cada arquivo `.json` em `config/narratorjoe/personalities/`, dentro da pasta do jogo, vira uma opção do botão **Tom**. Na primeira vez o mod cria um exemplo, `pirata.json`.
+
+1. Aperte **J** e, na aba **Narrador**, clique em **Abrir personalidades** (se o Tom estiver em "Personalizado", troque-o para ver o botão).
+2. Copie `pirata.json`, renomeie a cópia, edite os textos e salve em UTF-8.
+3. Clique em **Recarregar** e escolha a personalidade no botão **Tom**, ou use `/narrator tone <nome>`.
+
+```json
+{
+  "name": "Vovó Redstone",
+  "prompt": "Você é uma avó engenheira, carinhosa e orgulhosa, que explica tudo como se fosse receita de bolo.",
+  "catchphrases": ["Ai, meu netinho!"],
+  "avoid": ["palavrões"],
+  "examples": ["Leva um casaquinho, que essa caverna é fria."],
+  "voices": { "kokoro": "pf_dora", "gemini": "Kore" },
+  "speed": 0.9
+}
+```
+
+| Campo | O que faz |
+| :--- | :--- |
+| `prompt` | **Obrigatório.** Quem é o narrador e como ele fala (até 4000 caracteres). |
+| `name` | Nome mostrado no jogo (até 40 caracteres). Sem ele, vale o nome do arquivo. |
+| `catchphrases` | Bordões, usados de vez em quando. |
+| `avoid` | O que ele não deve dizer. |
+| `examples` | Falas de exemplo, para imitar o estilo. |
+| `voices` | Voz por motor (`kokoro`, `piper`, `gemini`, `openai`, `elevenlabs`). Vale só enquanto a personalidade estiver ativa. |
+| `speed` | Velocidade da fala, de `0.6` a `1.8`. |
+
+As listas aceitam até 12 itens de 300 caracteres. Se um arquivo tiver erro, a tela mostra qual é e onde está, e os outros continuam funcionando. Para compartilhar uma personalidade, basta enviar o arquivo: ele não contém chaves nem consegue mudar outras configurações.
 
 ---
 
@@ -104,7 +141,7 @@ Todas as opções abaixo são aplicadas em tempo real e salvas automaticamente:
 | `/narrator status` | Mostra conexão WebSocket, ciclo do jogo, modelo, latência EMA (LLM/TTS) e tempo até a próxima fala. |
 | `/narrator test` | Dispara uma narração imediata com a cena atual para testar IA + voz + legendas. |
 | `/narrator pause` / `resume` | Pausa ou retoma a narração manualmente. |
-| `/narrator tone <preset\|custom ...>` | Muda o estilo do narrador: `chronicle`, `ironic`, `epic`, `documentary`, `tense`, `chill` ou `custom <descrição livre>`. |
+| `/narrator tone <preset\|custom ...>` | Muda o estilo do narrador: `chronicle`, `ironic`, `epic`, `documentary`, `tense`, `chill`, `teacher` (professor que orienta), `custom <descrição livre>` ou o nome de uma [personalidade em JSON](#-personalidades-em-json). |
 | `/narrator mode <modo>` | Seleciona o modo de ritmo e silêncio: `organic` (padrão), `minimal` (silêncios de 2–5 min), `dynamic` (silêncios + rajadas intensas), `chatty` (falante) ou `events_only` (só eventos marcantes). |
 | `/narrator length <perfil>` | Controla a variação de tamanho das falas: `auto`, `short`, `medium`, `long` ou `varied`. |
 | `/narrator silence <on\|off>` | Liga ou desliga o silêncio inteligente quando não há novidades relevantes. |

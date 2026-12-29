@@ -8,6 +8,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from .config import write_atomic
 from .schemas import SnapshotPayload
 
 
@@ -57,10 +58,7 @@ class NarrativeMemory:
             "recent_lines": list(self.recent_lines),
             "timeline": [{"minute": t.minute, "summary": t.summary, "tag": t.tag} for t in self.timeline],
         }
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        write_atomic(path, json.dumps(data, ensure_ascii=False))
 
     def load(self, path: Path) -> bool:
         """Restores a previous session of the same world. Returns True if there was anything to restore."""

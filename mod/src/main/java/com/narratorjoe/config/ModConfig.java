@@ -25,7 +25,7 @@ public final class ModConfig {
     private static final String FILE_NAME = "narratorjoe.json";
 
     public static final List<String> PRESET_TONES = List.of(
-        "chronicle", "ironic", "epic", "documentary", "tense", "chill"
+        "chronicle", "ironic", "epic", "documentary", "tense", "chill", "teacher"
     );
     public static final List<String> PACING_MODES = List.of(
         "organic", "minimal", "dynamic", "chatty", "events_only"
@@ -52,7 +52,10 @@ public final class ModConfig {
         "off", List.of()
     );
 
-    public String bridgeUrl = "ws://127.0.0.1:8765/ws";
+    public static final String DEFAULT_BRIDGE_URL = "ws://127.0.0.1:8765/ws";
+
+    /** Only for a bridge started outside the game; the ones the mod starts get a port of their own. */
+    public String bridgeUrl = DEFAULT_BRIDGE_URL;
     public boolean autoStartBridge = true;
     public String bridgeDirectory = ""; // Empty = auto-detects via gameDir / user.home
     public String tone = "chronicle";
@@ -121,7 +124,7 @@ public final class ModConfig {
     }
 
     public void sanitize() {
-        if (bridgeUrl == null || bridgeUrl.isBlank()) bridgeUrl = "ws://127.0.0.1:8765/ws";
+        if (bridgeUrl == null || bridgeUrl.isBlank()) bridgeUrl = DEFAULT_BRIDGE_URL;
         if (bridgeDirectory == null) bridgeDirectory = "";
         if (tone == null || tone.isBlank()) tone = "chronicle";
         if (customTone == null) customTone = "";
@@ -146,10 +149,31 @@ public final class ModConfig {
         livePulseIntervalMs = Math.max(200, Math.min(2000, livePulseIntervalMs));
     }
 
+    /** Voice in use: the active personality may bring its own, without touching the player's choice. */
+    public String effectiveVoice() {
+        Personality personality = Personality.byTone(tone);
+        return personality == null ? ttsVoice : personality.voices().getOrDefault(ttsEngine, ttsVoice);
+    }
+
+    public double effectiveSpeed() {
+        Personality personality = Personality.byTone(tone);
+        return personality == null || personality.speed() == null ? ttsSpeed : personality.speed();
+    }
+
+    /** What players see for the current tone: a personality's name instead of its internal id. */
+    public String toneLabel() {
+        Personality personality = Personality.byTone(tone);
+        if (personality != null) return personality.name();
+        return tone.startsWith(Personality.TONE_PREFIX)
+            ? tone.substring(Personality.TONE_PREFIX.length()) + " (arquivo indisponível)" : tone;
+    }
+
     public JsonObject toBridgeConfigJson() {
         JsonObject obj = new JsonObject();
-        obj.addProperty("tone", tone);
-        obj.addProperty("custom_tone", customTone);
+        // The bridge only knows built-in tones and free text; a missing file falls back to its default tone
+        Personality personality = Personality.byTone(tone);
+        obj.addProperty("tone", personality != null ? "custom" : tone);
+        obj.addProperty("custom_tone", personality != null ? personality.prompt() : customTone);
         obj.addProperty("language", language);
         obj.addProperty("subtitles_enabled", subtitlesEnabled);
         obj.addProperty("pacing_mode", pacingMode);
@@ -165,8 +189,8 @@ public final class ModConfig {
         obj.addProperty("persistent_memory", persistentMemory);
         obj.addProperty("tts_engine", ttsEngine);
         obj.addProperty("tts_model", ttsModel);
-        obj.addProperty("tts_voice", ttsVoice);
-        obj.addProperty("tts_speed", ttsSpeed);
+        obj.addProperty("tts_voice", effectiveVoice());
+        obj.addProperty("tts_speed", effectiveSpeed());
         obj.addProperty("volume_percent", volumePercent);
         obj.addProperty("audio_sink", audioSink);
         return obj;

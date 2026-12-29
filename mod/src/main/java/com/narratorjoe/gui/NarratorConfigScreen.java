@@ -1,7 +1,9 @@
 package com.narratorjoe.gui;
 
+import com.mojang.blaze3d.Blaze3D;
 import com.narratorjoe.NarratorJoeClient;
 import com.narratorjoe.config.ModConfig;
+import com.narratorjoe.config.Personality;
 import com.narratorjoe.sync.BridgeClient;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -66,6 +68,7 @@ public final class NarratorConfigScreen extends Screen {
         this.config = client.getConfig();
         // First-time players land on the one thing that is still missing
         this.tab = client.getBridge().isConnected() && !client.getBridge().isLlmReady() ? Tab.AI : Tab.NARRATOR;
+        reloadPersonalities(false);
     }
 
     // ------------------------------------------------------------------ layout
@@ -101,15 +104,22 @@ public final class NarratorConfigScreen extends Screen {
     }
 
     private void initNarrator() {
-        cycle(left(), row(0), "tone", withCustom(ModConfig.PRESET_TONES), config.tone, "tone", v -> {
+        cycle(left(), row(0), "tone", tones(), config.tone, "tone", v -> {
             config.tone = v;
             rebuildWidgets();
         });
         cycle(right(), row(0), "mode", ModConfig.PACING_MODES, config.pacingMode, "mode", v -> config.pacingMode = v);
 
-        EditBox tone = edit(left(), row(1), WIDE, "custom_tone", config.customTone, 400, v -> config.customTone = v);
-        tone.setEditable(config.tone.equals("custom"));
-        tone.active = config.tone.equals("custom");
+        if (config.tone.equals("custom")) {
+            edit(left(), row(1), WIDE, "custom_tone", config.customTone, 400, v -> config.customTone = v);
+        } else {
+            localButton(left(), row(1), "personalities_folder", () -> Blaze3D.openPath(Personality.directory()));
+            localButton(right(), row(1), "personalities_reload", () -> {
+                reloadPersonalities(true);
+                applyAndSync();
+                rebuildWidgets();
+            });
+        }
 
         cycle(left(), row(2), "length", ModConfig.LENGTH_VARIATIONS, config.lengthVariation, "length",
             v -> config.lengthVariation = v);
@@ -166,14 +176,22 @@ public final class NarratorConfigScreen extends Screen {
 
         String engine = config.ttsEngine;
         if (!engine.equals("off")) {
-            if (engine.equals("elevenlabs")) {
+            Personality personality = Personality.byTone(config.tone);
+            if (personality != null && personality.voices().containsKey(engine)) {
+                setByPersonality(left(), row(1), "voice", config.effectiveVoice(), personality);
+            } else if (engine.equals("elevenlabs")) {
                 // Any voice_id from the player's account works, so this one is free text
                 edit(left(), row(1), COLUMN, "voice_id", config.ttsVoice, 64, v -> config.ttsVoice = v.trim());
             } else {
                 cycle(left(), row(1), "voice", withCurrent(ModConfig.VOICES.get(engine), config.ttsVoice),
                     config.ttsVoice, null, v -> config.ttsVoice = v);
             }
-            slider(right(), row(1), "speed", config.ttsSpeed, 0.6, 1.8, 0.05, "%.2fx", v -> config.ttsSpeed = v);
+            if (personality != null && personality.speed() != null) {
+                setByPersonality(right(), row(1), "speed",
+                    String.format(Locale.ROOT, "%.2fx", config.effectiveSpeed()), personality);
+            } else {
+                slider(right(), row(1), "speed", config.ttsSpeed, 0.6, 1.8, 0.05, "%.2fx", v -> config.ttsSpeed = v);
+            }
             slider(left(), row(2), "volume", config.volumePercent, 0, 100, 1, "%.0f%%",
                 v -> config.volumePercent = (int) Math.round(v));
             button(right(), row(2), COLUMN, "test_voice", () -> {
@@ -275,12 +293,34 @@ public final class NarratorConfigScreen extends Screen {
         int x, int y, String key, List<String> values, String current, String valuePrefix, Consumer<String> onChange
     ) {
         add(CycleButton.<String>builder(
-                v -> valuePrefix == null
-                    ? Component.literal(v)
-                    : Component.translatableWithFallback("narratorjoe.value." + valuePrefix + "." + v, v),
+                v -> valueLabel(valuePrefix, v),
                 current)
             .withValues(values)
             .create(x, y, COLUMN, 20, tr(key), (b, v) -> onChange.accept(v)), key);
+    }
+
+    private static Component valueLabel(String prefix, String value) {
+        if (prefix == null) return Component.literal(value);
+        if (value.startsWith(Personality.TONE_PREFIX)) {
+            Personality personality = Personality.byTone(value);
+            return personality != null ? Component.literal(personality.name())
+                : tr("personality_missing", value.substring(Personality.TONE_PREFIX.length()));
+        }
+        return Component.translatableWithFallback("narratorjoe.value." + prefix + "." + value, value);
+    }
+
+    /** Read-only stand-in for a control the active personality decides. */
+    private void setByPersonality(int x, int y, String key, String value, Personality personality) {
+        Button button = Button.builder(Component.empty().append(tr(key)).append(": " + value), b -> { })
+            .bounds(x, y, COLUMN, 20).build();
+        button.setTooltip(Tooltip.create(tr("set_by_personality", personality.name())));
+        button.active = false;
+        addRenderableWidget(button);
+    }
+
+    /** A button that works without the bridge. */
+    private void localButton(int x, int y, String key, Runnable action) {
+        add(Button.builder(tr(key), b -> action.run()).bounds(x, y, COLUMN, 20).build(), key);
     }
 
     private void toggle(int x, int y, String key, boolean current, Consumer<Boolean> onChange) {
@@ -319,10 +359,20 @@ public final class NarratorConfigScreen extends Screen {
         labels.add(new Label(x, y + 6, color, text));
     }
 
-    private static List<String> withCustom(List<String> values) {
-        List<String> all = new ArrayList<>(values);
+    private List<String> tones() {
+        List<String> all = new ArrayList<>(ModConfig.PRESET_TONES);
+        Personality.library().personalities().forEach(p -> all.add(p.tone()));
         all.add("custom");
-        return all;
+        return withCurrent(all, config.tone);
+    }
+
+    private void reloadPersonalities(boolean reportSuccess) {
+        Personality.Library library = Personality.reload();
+        if (!library.errors().isEmpty()) {
+            showLocalNotice(Component.literal(library.errors().getFirst()));
+        } else if (reportSuccess) {
+            showLocalNotice(tr("personalities_loaded", library.personalities().size()));
+        }
     }
 
     /** Keeps a value the player typed through a command selectable even if it is not in our list. */

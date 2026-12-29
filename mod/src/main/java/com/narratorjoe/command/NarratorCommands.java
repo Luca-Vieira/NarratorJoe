@@ -9,6 +9,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.narratorjoe.NarratorJoeClient;
 import com.narratorjoe.config.ModConfig;
+import com.narratorjoe.config.Personality;
 import com.narratorjoe.sync.BridgeBundle;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -19,6 +20,7 @@ import net.minecraft.network.chat.Component;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -124,19 +126,33 @@ public final class NarratorCommands {
                             feedback(ctx.getSource(), "Tom customizado definido: \"" + desc + "\"", ChatFormatting.GREEN);
                             return 1;
                         })))
-                .then(argument("preset", StringArgumentType.word())
+                .then(argument("preset", StringArgumentType.greedyString())
                     .suggests((ctx, builder) -> {
                         for (String preset : ModConfig.PRESET_TONES) {
                             builder.suggest(preset);
                         }
                         builder.suggest("custom");
+                        Personality.reload().personalities().forEach(p ->
+                            builder.suggest(p.id(), Component.literal(p.name())));
                         return builder.buildFuture();
                     })
                     .executes(ctx -> {
-                        String preset = StringArgumentType.getString(ctx, "preset").toLowerCase();
+                        String typed = StringArgumentType.getString(ctx, "preset").trim();
+                        String preset = typed.toLowerCase(Locale.ROOT);
                         if (!ModConfig.PRESET_TONES.contains(preset)) {
+                            Personality.Library library = Personality.reload();
+                            Personality personality = Personality.find(typed);
+                            if (personality != null) {
+                                ModConfig cfg = client.getConfig();
+                                cfg.tone = personality.tone();
+                                cfg.save();
+                                client.syncConfigToBridge();
+                                feedback(ctx.getSource(), "Personalidade ativa: " + personality.name(), ChatFormatting.GREEN);
+                                return 1;
+                            }
+                            library.errors().forEach(e -> feedback(ctx.getSource(), e, ChatFormatting.GOLD));
                             feedback(ctx.getSource(),
-                                "Tom desconhecido. Use: " + String.join(", ", ModConfig.PRESET_TONES) + " ou '/narrator tone custom <descrição>'.",
+                                "Tom desconhecido. Use: " + String.join(", ", ModConfig.PRESET_TONES) + ", o nome de um arquivo em " + Personality.directory() + " ou '/narrator tone custom <descrição>'.",
                                 ChatFormatting.RED);
                             return 0;
                         }
@@ -443,6 +459,10 @@ public final class NarratorCommands {
                         cfg.save();
                         client.syncConfigToBridge();
                         feedback(ctx.getSource(), "Voz TTS alterada para: " + voice, ChatFormatting.GREEN);
+                        if (!cfg.effectiveVoice().equals(voice)) {
+                            feedback(ctx.getSource(), "A personalidade " + cfg.toneLabel() + " usa a própria voz ("
+                                + cfg.effectiveVoice() + "). A sua vale quando você trocar o tom.", ChatFormatting.GOLD);
+                        }
                         return 1;
                     })))
             // /narrator volume <0-100>
@@ -538,7 +558,7 @@ public final class NarratorCommands {
         feedback(src, "=== NarratorJoe v2 Status ===", ChatFormatting.GOLD);
         feedback(src, "Bridge: " + conn + " | Ciclo do Jogo: " + client.getLifecycleState(), connColor);
         feedback(src, String.format("Tom: %s | Modo: %s | Tamanho: %s | Silêncio: %s",
-            cfg.tone.equals("custom") ? "custom" : cfg.tone,
+            cfg.toneLabel(),
             cfg.pacingMode, cfg.lengthVariation,
             cfg.smartSilence ? "ON" : "OFF"), ChatFormatting.GRAY);
         feedback(src, String.format("Legendas: %s | Espaçamento: %.1fs (±%.1fs)",
@@ -552,7 +572,7 @@ public final class NarratorCommands {
             bridge.isApiKeyConfigured() ? bridge.getApiKeyMask() : "NÃO CONFIGURADA",
             cfg.ttsEngine,
             cfg.ttsModel.isEmpty() ? "" : "/" + cfg.ttsModel,
-            cfg.ttsVoice, cfg.volumePercent, ttsKeyInfo), ChatFormatting.GRAY);
+            cfg.effectiveVoice(), cfg.volumePercent, ttsKeyInfo), ChatFormatting.GRAY);
         if (bridge.isConnected()) {
             feedback(src, String.format("Latência EMA → LLM: %.0fms | TTS: %.0fms | Próx. fala: %s",
                 bridge.getEmaLlmMs(), bridge.getEmaTtsMs(),
@@ -566,7 +586,7 @@ public final class NarratorCommands {
         feedback(src, "/narrator config — abre a tela de configuração (ou aperte J)", ChatFormatting.GREEN);
         feedback(src, "/narrator status | pause | resume | test", ChatFormatting.WHITE);
         feedback(src, "/narrator ask <pergunta> | say <texto> | memory clear", ChatFormatting.WHITE);
-        feedback(src, "/narrator tone <chronicle|ironic|epic|documentary|tense|chill|custom ...>", ChatFormatting.WHITE);
+        feedback(src, "/narrator tone <chronicle|ironic|epic|documentary|tense|chill|teacher|custom ...|personalidade.json>", ChatFormatting.WHITE);
         feedback(src, "/narrator mode <organic|minimal|dynamic|chatty|events_only> | length <auto|short|medium|long|varied> | silence <on|off>", ChatFormatting.WHITE);
         feedback(src, "/narrator subtitles <on|off>", ChatFormatting.WHITE);
         feedback(src, "/narrator spacing <segundos>  &  /narrator variance <segundos>", ChatFormatting.WHITE);

@@ -10,7 +10,7 @@
   "narratorjoe.config.tab.voice": "Voz",
   "narratorjoe.config.tab.system": "Sistema",
   "narratorjoe.config.tone": "Tom",
-  "narratorjoe.config.tone.tooltip": "A personalidade do narrador.",
+  "narratorjoe.config.tone.tooltip": "A personalidade do narrador. Inclui as que você criar em arquivos .json.",
   "narratorjoe.config.mode": "Ritmo",
   "narratorjoe.config.mode.tooltip": "Com que frequência o narrador fala e quando prefere o silêncio.",
   "narratorjoe.config.custom_tone": "Tom personalizado",
@@ -97,6 +97,7 @@
   "narratorjoe.value.tone.documentary": "Documentário",
   "narratorjoe.value.tone.tense": "Suspense",
   "narratorjoe.value.tone.chill": "Tranquilo",
+  "narratorjoe.value.tone.teacher": "Professor",
   "narratorjoe.value.tone.custom": "Personalizado",
   "narratorjoe.value.mode.organic": "Natural",
   "narratorjoe.value.mode.minimal": "Contemplativo",
@@ -118,5 +119,12 @@
   "narratorjoe.value.engine.off": "Sem voz",
   "narratorjoe.value.language.pt-br": "Português",
   "narratorjoe.value.language.en-us": "Inglês",
-  "narratorjoe.value.language.es": "Espanhol"
+  "narratorjoe.value.language.es": "Espanhol",
+  "narratorjoe.config.personalities_folder": "Abrir personalidades",
+  "narratorjoe.config.personalities_folder.tooltip": "Abre a pasta onde ficam os arquivos .json. Copie o pirata.json, mude os textos e clique em Recarregar.",
+  "narratorjoe.config.personalities_reload": "Recarregar",
+  "narratorjoe.config.personalities_reload.tooltip": "Lê os arquivos .json de novo e adiciona as personalidades ao botão Tom.",
+  "narratorjoe.config.personalities_loaded": "Personalidades carregadas: %s. Escolha no botão Tom.",
+  "narratorjoe.config.personality_missing": "%s (indisponível)",
+  "narratorjoe.config.set_by_personality": "Definido pela personalidade %s. Volta à sua escolha quando você trocar o Tom."
 }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +18,29 @@ def mask_api_key(key: str | None) -> str:
     if len(clean) <= 8:
         return "****"
     return f"{clean[:4]}...{clean[-4:]}"
+
+
+def write_atomic(path: Path, text: str, private: bool = False) -> None:
+    """Replaces a file in one step. Safe when two games, each with its own bridge, share the data folder."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        if private:
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+        for wait_s in (0.01, 0.02, 0.04, 0.08, 0.16, 0.32, None):
+            try:
+                tmp.replace(path)
+                return
+            except PermissionError:  # Windows: the other bridge is reading it at this very moment
+                if wait_s is None:
+                    raise
+                time.sleep(wait_s)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 class RuntimeConfig(BaseModel):
@@ -54,10 +78,21 @@ class SecretsStore:
     def __init__(self, secrets_path: Path):
         self.path = secrets_path
         self._secrets: dict[str, str] = {}
+        self._loaded_stamp: tuple[int, int] | None = None
         self.load()
 
+    def _stamp(self) -> tuple[int, int] | None:
+        try:
+            info = self.path.stat()
+        except OSError:
+            return None
+        return info.st_mtime_ns, info.st_size
+
     def load(self) -> None:
-        if self.path.exists():
+        """Reads the file again only if it changed: another game may have saved a key meanwhile."""
+        stamp = self._stamp()
+        if stamp is not None and stamp != self._loaded_stamp:
+            self._loaded_stamp = stamp
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
@@ -66,16 +101,11 @@ class SecretsStore:
                 logger.warning("Failed to read secrets store {}: {}", self.path, exc)
 
     def _save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(self._secrets, indent=2), encoding="utf-8")
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        tmp.replace(self.path)
+        write_atomic(self.path, json.dumps(self._secrets, indent=2), private=True)
+        self._loaded_stamp = self._stamp()
 
     def get_api_key(self, provider: str = "gemini") -> str | None:
+        self.load()
         key = self._secrets.get(provider)
         if key:
             return key
@@ -94,11 +124,13 @@ class SecretsStore:
 
     def set_api_key(self, api_key: str, provider: str = "gemini") -> str:
         clean = api_key.strip()
+        self.load()
         self._secrets[provider] = clean
         self._save()
         return mask_api_key(clean)
 
     def clear_api_key(self, provider: str = "gemini") -> None:
+        self.load()
         if provider in self._secrets:
             del self._secrets[provider]
             self._save()
@@ -134,10 +166,11 @@ class BridgeSettings:
     def save_runtime_config(self, cfg: RuntimeConfig | None = None) -> None:
         if cfg is not None:
             self.runtime = cfg
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.config_path.with_suffix(".json.tmp")
-        tmp.write_text(self.runtime.model_dump_json(indent=2), encoding="utf-8")
-        tmp.replace(self.config_path)
+        try:
+            write_atomic(self.config_path, self.runtime.model_dump_json(indent=2))
+        except OSError as exc:
+            # Only a startup default: the mod sends its own settings on every connection
+            logger.warning("Could not save {}: {}", self.config_path, exc)
 
     def update_runtime(self, partial: dict) -> RuntimeConfig:
         merged = self.runtime.model_dump()

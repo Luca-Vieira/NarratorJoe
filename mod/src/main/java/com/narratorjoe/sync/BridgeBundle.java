@@ -6,6 +6,8 @@ import org.slf4j.LoggerFactory;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +17,9 @@ import java.util.Locale;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+
+import static java.nio.file.StandardOpenOption.CREATE;
+import static java.nio.file.StandardOpenOption.WRITE;
 
 /**
  * The ready-to-run Bridge shipped inside the mod jar, so players never install Python.
@@ -71,10 +76,18 @@ public final class BridgeBundle {
         }
         Path root = dataDirectory().resolve("bridge");
         Path target = root.resolve(id);
-        if (Files.isRegularFile(target.resolve(executableName()))) return target;
-
-        LOG.info("Installing the NarratorJoe Bridge {} into {}", id, target);
         Files.createDirectories(root);
+        // Two games may start together: the second waits here and then finds the work done
+        try (FileChannel lockFile = FileChannel.open(root.resolve("install.lock"), CREATE, WRITE);
+             FileLock ignored = lockFile.lock()) {
+            if (!Files.isRegularFile(target.resolve(executableName()))) unpackInto(root, target);
+            removeOtherVersions(root, id);
+        }
+        return target;
+    }
+
+    private static void unpackInto(Path root, Path target) throws IOException {
+        LOG.info("Installing the NarratorJoe Bridge into {}", target);
         // Unpack aside and rename at the end: an interrupted install is never mistaken for a good one
         Path staging = Files.createTempDirectory(root, "installing-");
         try {
@@ -87,8 +100,6 @@ public final class BridgeBundle {
         } finally {
             deleteTree(staging);
         }
-        removeOtherVersions(root, id);
-        return target;
     }
 
     private static void unzip(Path destination) throws IOException {
@@ -114,10 +125,23 @@ public final class BridgeBundle {
             children
                 .filter(p -> p.getFileName().toString().matches("[0-9a-f]{16}"))
                 .filter(p -> !p.getFileName().toString().equals(currentId))
-                .forEach(BridgeBundle::deleteTree);
+                .forEach(BridgeBundle::retire);
         } catch (IOException e) {
             LOG.debug("Could not clean old bridge versions: {}", e.getMessage());
         }
+    }
+
+    /** Deletes an old version unless a game still runs it: Windows refuses to rename a folder in use, so it stays whole. */
+    private static void retire(Path version) {
+        Path retired = version.resolveSibling("old-" + version.getFileName());
+        try {
+            deleteTree(retired);
+            Files.move(version, retired);
+        } catch (IOException e) {
+            LOG.debug("Keeping bridge {}: still in use", version.getFileName());
+            return;
+        }
+        deleteTree(retired);
     }
 
     private static void deleteTree(Path dir) {

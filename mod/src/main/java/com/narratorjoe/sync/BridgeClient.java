@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.narratorjoe.config.ModConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -31,7 +31,9 @@ public final class BridgeClient {
     private static final Logger LOG = LoggerFactory.getLogger("NarratorJoe-WS");
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
-    private final ModConfig config;
+    private static final long ENDPOINT_POLL_MS = 250L;
+
+    private final Supplier<String> endpoint;
     private final Consumer<JsonObject> onMessage;
     private final Runnable onConnected;
     private final HttpClient httpClient;
@@ -66,8 +68,9 @@ public final class BridgeClient {
         static final DownloadStatus NONE = new DownloadStatus(false, "", 0);
     }
 
-    public BridgeClient(ModConfig config, Consumer<JsonObject> onMessage, Runnable onConnected) {
-        this.config = config;
+    /** @param endpoint address to connect to, asked on every attempt; null while the bridge is still being started */
+    public BridgeClient(Supplier<String> endpoint, Consumer<JsonObject> onMessage, Runnable onConnected) {
+        this.endpoint = endpoint;
         this.onMessage = onMessage;
         this.onConnected = onConnected;
         this.httpClient = HttpClient.newBuilder()
@@ -128,9 +131,12 @@ public final class BridgeClient {
 
     private void tryConnect() {
         if (closed.get() || socketRef.get() != null) return;
+        String url = endpoint.get();
+        if (url == null) {
+            scheduleConnect(ENDPOINT_POLL_MS);
+            return;
+        }
         if (!connecting.compareAndSet(false, true)) return;
-
-        String url = config.bridgeUrl;
         try {
             httpClient.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(3))

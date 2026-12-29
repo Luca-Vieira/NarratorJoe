@@ -16,6 +16,9 @@ from narrator_bridge.process_guard import watch_parent
 from narrator_bridge.server import NarratorBridgeServer
 
 
+MAX_LOG_BYTES = 5 * 1024 * 1024
+
+
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="narratorjoe-bridge", description="NarratorJoe local AI + voice bridge")
     parser.add_argument("--data-dir", type=Path, help="Folder for settings, API keys, voice models and logs")
@@ -39,14 +42,19 @@ def _setup_logging(data_dir: Path) -> None:
             level="INFO",
             format="<green>{time:HH:mm:ss}</green> | <level>{level:<7}</level> | {message}",
         )
+    log_file = data_dir / "bridge.log"
+    # Rotated only at startup: Windows cannot rename the file while another game's bridge writes to it
+    try:
+        if log_file.stat().st_size > MAX_LOG_BYTES:
+            log_file.replace(data_dir / "bridge.old.log")
+    except OSError:
+        pass
     logger.add(
-        data_dir / "bridge.log",
+        log_file,
         level="INFO",
-        rotation="5 MB",
-        retention=2,
         encoding="utf-8",
         diagnose=False,  # Never dump local variables: they may hold API keys
-        format="{time:YYYY-MM-DD HH:mm:ss} | {level:<7} | {message}",
+        format="{time:YYYY-MM-DD HH:mm:ss} | {process} | {level:<7} | {message}",
     )
 
 

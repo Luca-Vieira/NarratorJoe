@@ -59,3 +59,13 @@ def test_chat_mention_adds_direct_reply_instruction():
     assert "usando 'você'" in sys_prompt
     assert builder.last_beat.style in ("quick", "standard")
 
+
+def test_teacher_guides_the_player_and_other_tones_do_not():
+    builder = PromptBuilder(rng=random.Random(3))
+    teacher, _ = builder.build(SnapshotPayload(), RuntimeConfig(tone="teacher"), expected_delay_s=1.2)
+    ironic, _ = builder.build(SnapshotPayload(), RuntimeConfig(tone="ironic"), expected_delay_s=1.2)
+
+    assert "professor de Minecraft" in teacher
+    assert "MODO GUIA" in teacher
+    assert "NÃO vê o inventário inteiro" in teacher
+    assert "MODO GUIA" not in ironic
